@@ -28,7 +28,7 @@ import { AtlasPanel } from "./AtlasPanel";
 import { ForgePanel } from "./ForgePanel";
 import { HelpOverlay } from "./HelpOverlay";
 import { UnlockPopup } from "./UnlockPopup";
-import { UiButton } from "./UiButton";
+import { hoveredUiLabels, UiButton } from "./UiButton";
 import { LatticePanel } from "./LatticePanel";
 import { StashPanel } from "./StashPanel";
 import { gemColor, gemIcon, gemName, itemColor, itemIcon } from "./gems";
@@ -884,6 +884,7 @@ export class BastionScene extends Phaser.Scene {
       openPanel: () => false,
       closePanel: () => undefined,
       dismissHelp: () => this.help.dismiss(),
+      hoveredUiLabels,
       getUiRects: () => this.getUiRects(),
       socketByDef: () => false,
       giveRelic: (defId?: string, rarity: RelicRarity = "magic") => {

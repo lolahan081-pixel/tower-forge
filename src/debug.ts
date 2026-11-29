@@ -124,6 +124,7 @@ export type TowerForgeDebug = {
   closePanel: () => void;
   dismissHelp: () => void;
   getUiRects: () => UiRects;
+  hoveredUiLabels?: () => string[];
   socketByDef: (col: number, row: number, defId: string) => boolean;
   getProfile: () => PlayerProfile;
   forceOutcome: (outcome: "won" | "lost") => void;

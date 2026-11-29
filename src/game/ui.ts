@@ -46,7 +46,7 @@ export function startScene(scene: Phaser.Scene, key: string, data?: object): voi
 
 /** Reset leftover pointer state and keep FIT letterbox bounds in sync with the canvas. */
 export function prepareSceneInput(scene: Phaser.Scene): void {
-  scene.scale.updateBounds();
+  scene.scale.refresh();
   const mgr = scene.input.manager;
   for (let i = 0; i < mgr.pointers.length; i++) {
     const p = mgr.pointers[i];

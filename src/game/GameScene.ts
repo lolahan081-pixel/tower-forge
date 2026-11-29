@@ -47,7 +47,7 @@ import { gemName } from "./gems";
 import { applySprite, hookAttackIdle, playSpriteAnim } from "./sprites";
 import { generateTextures } from "./textures";
 import type { PlacedTower } from "./towerState";
-import { UiButton } from "./UiButton";
+import { hoveredUiLabels, UiButton } from "./UiButton";
 import { BTN_H, containsRect, MENU_BTN_H, pointerWorld, prepareSceneInput, startScene, type UiRect } from "./ui";
 
 export type Outcome = "playing" | "won" | "lost";
@@ -1040,6 +1040,7 @@ export class GameScene extends Phaser.Scene {
       dismissHelp: (): void => {
         this.help.dismiss();
       },
+      hoveredUiLabels,
       getUiRects: () => ({
         game: { w: GAME_WIDTH, h: GAME_HEIGHT },
         scene: "game" as const,

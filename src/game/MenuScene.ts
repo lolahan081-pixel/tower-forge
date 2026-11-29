@@ -7,7 +7,7 @@ import { Palette } from "../palette";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { HelpOverlay } from "./HelpOverlay";
 import { generateTextures } from "./textures";
-import { UiButton } from "./UiButton";
+import { hoveredUiLabels, UiButton } from "./UiButton";
 import { UnlockPopup } from "./UnlockPopup";
 import { FONT_TITLE, pointerWorld, prepareSceneInput, startScene } from "./ui";
 
@@ -185,20 +185,29 @@ export class MenuScene extends Phaser.Scene {
   private drawGate(): void {
     const g = this.add.graphics();
     const cx = GAME_WIDTH / 2;
-    const baseY = GAME_HEIGHT - 40;
+    const stackLeft = cx - BTN_W / 2;
+    const stackRight = cx + BTN_W / 2;
+    const pillarW = 72;
+    const gutter = 28;
+    const leftX = stackLeft - gutter - pillarW;
+    const rightX = stackRight + gutter;
+    const topY = 214;
+    const baseY = GAME_HEIGHT - 20;
+    const sillTop = 280 + 4 * MENU_BTN_H + 3 * 16 + 16;
     g.fillStyle(Palette.stone, 1);
-    g.fillRect(cx - 220, baseY - 260, 80, 260);
-    g.fillRect(cx + 140, baseY - 260, 80, 260);
+    g.fillRect(leftX, topY, pillarW, baseY - topY);
+    g.fillRect(rightX, topY, pillarW, baseY - topY);
     g.fillStyle(Palette.stoneLight, 1);
-    g.fillRect(cx - 240, baseY - 280, 480, 28);
-    g.fillStyle(0x0e0c10, 1);
-    g.fillRect(cx - 140, baseY - 232, 280, 232);
-    g.lineStyle(3, Palette.goldDim, 0.7);
-    g.strokeRect(cx - 140, baseY - 232, 280, 232);
+    g.fillRect(leftX - 16, topY - 26, rightX + pillarW + 16 - (leftX - 16), 26);
+    g.fillStyle(Palette.stone, 1);
+    g.fillRect(leftX, sillTop, rightX + pillarW - leftX, 18);
+    g.lineStyle(2, Palette.goldDim, 0.55);
+    g.lineBetween(leftX, sillTop, rightX + pillarW, sillTop);
+    const sealY = sillTop + 36;
     g.lineStyle(2, Palette.ember, 0.45);
-    g.strokeCircle(cx, baseY - 140, 36);
+    g.strokeCircle(cx, sealY, 22);
     g.fillStyle(Palette.ember, 0.25);
-    g.fillCircle(cx, baseY - 140, 16);
+    g.fillCircle(cx, sealY, 10);
   }
 
   private spawnEmbers(): void {
@@ -251,6 +260,7 @@ export class MenuScene extends Phaser.Scene {
       openPanel: () => false,
       closePanel: () => undefined,
       dismissHelp: () => this.help.dismiss(),
+      hoveredUiLabels,
       getUiRects: () => ({
         game: { w: GAME_WIDTH, h: GAME_HEIGHT },
         scene: "menu",

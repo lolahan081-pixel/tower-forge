@@ -21,6 +21,17 @@ export type UiButtonOpts = {
  * feedback. Actions fire on pointerup inside the button so a scene swap is
  * not started mid-pointerdown.
  */
+const liveButtons = new Set<UiButton>();
+
+/** Labels of visible, enabled buttons currently hovered. Used by playtests. */
+export function hoveredUiLabels(): string[] {
+  const out: string[] = [];
+  for (const btn of liveButtons) {
+    if (btn.isHovered()) out.push(btn.label.text);
+  }
+  return out;
+}
+
 export class UiButton {
   readonly rect: UiRect;
   readonly root: Phaser.GameObjects.Container;
@@ -39,7 +50,16 @@ export class UiButton {
     const depth = opts.depth ?? 8;
     this.root = scene.add.container(opts.x, opts.y).setDepth(depth);
     this.root.setSize(opts.w, opts.h);
-    this.root.setInteractive(new Phaser.Geom.Rectangle(0, 0, opts.w, opts.h), Phaser.Geom.Rectangle.Contains);
+    // Container origin is fixed at 0.5. InputManager.pointWithinHitArea
+    // adds displayOrigin (w/2, h/2) to the local point, so a (0,0,w,h)
+    // hit rect only covers the top-left half of a top-left-positioned
+    // container and the next button down steals the rest.
+    this.root.setInteractive(
+      new Phaser.Geom.Rectangle(opts.w / 2, opts.h / 2, opts.w, opts.h),
+      Phaser.Geom.Rectangle.Contains,
+    );
+    liveButtons.add(this);
+    this.root.once(Phaser.GameObjects.Events.DESTROY, () => liveButtons.delete(this));
     if (this.root.input) this.root.input.cursor = "pointer";
     this.box = scene.add
       .rectangle(opts.w / 2, opts.h / 2, opts.w, opts.h, this.idleFill(), 1)
@@ -77,6 +97,10 @@ export class UiButton {
       if (fire) this.onClick();
     });
     this.paint();
+  }
+
+  isHovered(): boolean {
+    return this.hover && this.enabled && this.root.visible && this.root.active;
   }
 
   setLabel(text: string): void {
