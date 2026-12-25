@@ -8,7 +8,7 @@
  * and readable on every screen. Drag-and-drop from the dock converts client
  * coordinates to Phaser world coordinates through the canvas bounding rect.
  */
-import type Phaser from "phaser";
+import Phaser from "phaser";
 import {
   CAMPAIGN_START_ID,
   DOME_IDS,
@@ -187,6 +187,9 @@ function layoutCanvas(): void {
     // Menu / Bastion: hand layout back to Phaser's own FIT scaling once.
     if (wasBattle) {
       wasBattle = false;
+      if (phaserGame) {
+        phaserGame.scale.autoCenter = Phaser.Scale.CENTER_BOTH;
+      }
       canvas.style.removeProperty("margin-top");
       canvas.style.removeProperty("margin-left");
       canvas.style.removeProperty("margin-right");
@@ -196,6 +199,12 @@ function layoutCanvas(): void {
       phaserGame?.scale.refresh();
     }
     return;
+  }
+  if (!wasBattle && phaserGame) {
+    // Phaser re-checks the canvas position every ~500ms and re-applies its own
+    // FIT centering whenever the canvas moved. Disable centering in battle so
+    // Phaser and the shell never alternate positions (visible flicker).
+    phaserGame.scale.autoCenter = Phaser.Scale.NO_CENTER;
   }
   wasBattle = true;
   const pw = app.clientWidth;
@@ -214,6 +223,24 @@ function layoutCanvas(): void {
   canvas.style.setProperty("margin-top", `${Math.round(top)}px`, "important");
   canvas.style.setProperty("margin-right", "0px", "important");
   canvas.style.setProperty("margin-bottom", "0px", "important");
+}
+
+
+function setText(el: Node, text: string): void {
+  if (el.textContent !== text) el.textContent = text;
+}
+
+function setDisplay(el: HTMLElement, on: boolean, display = "block"): void {
+  const want = on ? display : "none";
+  if (el.style.display !== want) el.style.display = want;
+}
+
+function setClass(el: Element, cls: string, on: boolean): void {
+  if (el.classList.contains(cls) !== on) el.classList.toggle(cls, on);
+}
+
+function setDisabled(el: HTMLButtonElement, on: boolean): void {
+  if (el.disabled !== on) el.disabled = on;
 }
 
 // ---------------------------------------------------------------- DOM
@@ -711,45 +738,41 @@ function snapRadiusWorld(): number {
 
 let lastSigilKey = "";
 
-function setShown(el: HTMLElement, on: boolean, display = "block"): void {
-  const want = on ? display : "none";
-  if (el.style.display !== want) el.style.display = want;
-}
 
 function syncDom(): void {
   if (!topBar) return;
   if (battle) {
     const s = battle.state();
-    goldPill.textContent = `Gold ${s.gold}`;
-    livesPill.textContent = `Lives ${s.lives}`;
-    wavePill.textContent = `Wave ${s.wave}/${s.totalWaves}`;
-    stageLabel.textContent = s.stageTitle;
-    speedBtn.textContent = `${s.speedMult}x`;
-    pauseBtn.textContent = s.paused ? "RESUME" : "PAUSE";
+    setText(goldPill, `Gold ${s.gold}`);
+    setText(livesPill, `Lives ${s.lives}`);
+    setText(wavePill, `Wave ${s.wave}/${s.totalWaves}`);
+    setText(stageLabel, s.stageTitle);
+    setText(speedBtn, `${s.speedMult}x`);
+    setText(pauseBtn, s.paused ? "RESUME" : "PAUSE");
     const playing = s.outcome === "playing";
-    menuBtn.disabled = !playing;
-    speedBtn.disabled = !playing;
-    pauseBtn.disabled = !playing;
+    setDisabled(menuBtn, !playing);
+    setDisabled(speedBtn, !playing);
+    setDisabled(pauseBtn, !playing);
 
     const showAction = playing && !!s.selected;
     const buildWrap = buildRow.parentElement!;
-    setShown(buildWrap, playing && !showAction);
-    setShown(actionRow, showAction);
-    setShown(outcomeRow, !playing, "flex");
+    setDisplay(buildWrap, playing && !showAction);
+    setDisplay(actionRow, showAction);
+    setDisplay(outcomeRow, !playing, "flex");
 
     for (const id of TOWER_IDS) {
       const card = cards.get(id)!;
-      card.classList.toggle("selected", s.selectedBuild === id);
-      card.classList.toggle("poor", s.gold < TOWERS[id].cost);
+      setClass(card, "selected", s.selectedBuild === id);
+      setClass(card, "poor", s.gold < TOWERS[id].cost);
     }
-    waveBtn.textContent = s.startLabel;
-    waveBtn.disabled = !s.canStart;
+    setText(waveBtn, s.startLabel);
+    setDisabled(waveBtn, !s.canStart);
     if (s.selectedBuild) {
-      dockHint.textContent = `Tap a glowing stone pad to build ${TOWERS[s.selectedBuild].shortName} · tap the card again to cancel`;
-      dockHint.classList.add("attn");
+      setText(dockHint, `Tap a glowing stone pad to build ${TOWERS[s.selectedBuild].shortName} · tap the card again to cancel`);
+      setClass(dockHint, "attn", true);
     } else {
-      dockHint.textContent = "Drag a tower onto a stone pad · or tap a tower, then tap a pad";
-      dockHint.classList.remove("attn");
+      setText(dockHint, "Drag a tower onto a stone pad · or tap a tower, then tap a pad");
+      setClass(dockHint, "attn", false);
     }
 
     if (s.selected) {
@@ -758,29 +781,41 @@ function syncDom(): void {
         actIcon.replaceChildren(iconEl(sel.id, 44));
         actIcon.dataset.tower = sel.id;
       }
-      actTitle.textContent = `${sel.name}  ·  T${sel.tier}`;
-      actSub.textContent = `${sel.dps.toFixed(1)} DPS · Range ${Math.round(sel.range)} · ${sel.sigil}`;
-      upBtn.replaceChildren(
-        document.createTextNode(sel.maxed ? "MAX TIER" : "UPGRADE"),
-        h("small", undefined, sel.maxed ? `T${MAX_TOWER_TIER}` : `${sel.upgradeCost}g → T${sel.tier + 1}`),
-      );
-      upBtn.disabled = !sel.canUpgrade;
-      tgtBtn.replaceChildren(document.createTextNode("TARGET"), h("small", undefined, sel.priority));
-      sellBtn.replaceChildren(document.createTextNode("SELL"), h("small", undefined, `+${sel.refund}g`));
+      setText(actTitle, `${sel.name}  ·  T${sel.tier}`);
+      setText(actSub, `${sel.dps.toFixed(1)} DPS · Range ${Math.round(sel.range)} · ${sel.sigil}`);
+      const upKey = sel.maxed ? "max" : `${sel.upgradeCost}|${sel.tier}`;
+      if (upBtn.dataset.key !== upKey) {
+        upBtn.dataset.key = upKey;
+        upBtn.replaceChildren(
+          document.createTextNode(sel.maxed ? "MAX TIER" : "UPGRADE"),
+          h("small", undefined, sel.maxed ? `T${MAX_TOWER_TIER}` : `${sel.upgradeCost}g → T${sel.tier + 1}`),
+        );
+      }
+      setDisabled(upBtn, !sel.canUpgrade);
+      if (tgtBtn.dataset.key !== sel.priority) {
+        tgtBtn.dataset.key = sel.priority;
+        tgtBtn.replaceChildren(document.createTextNode("TARGET"), h("small", undefined, sel.priority));
+      }
+      const sellKey = String(sel.refund);
+      if (sellBtn.dataset.key !== sellKey) {
+        sellBtn.dataset.key = sellKey;
+        sellBtn.replaceChildren(document.createTextNode("SELL"), h("small", undefined, `+${sel.refund}g`));
+      }
     }
 
     if (!playing) {
-      outcomeMsg.textContent =
+      setText(outcomeMsg,
         s.outcome === "won"
           ? `Cleared! ${"★".repeat(Math.max(1, s.stars))}${"☆".repeat(3 - Math.max(1, s.stars))}`
-          : "Sanctum Fallen";
-      outcomeMsg.style.color = s.outcome === "won" ? "#ffe078" : "#ff7a7a";
-      setShown(outcomeNext, s.outcome === "won" && s.hasNext, "inline-block");
+          : "Sanctum Fallen");
+      const oc = s.outcome === "won" ? "rgb(255, 224, 120)" : "rgb(255, 122, 122)";
+      if (outcomeMsg.style.color !== oc) outcomeMsg.style.color = oc;
+      setDisplay(outcomeNext, s.outcome === "won" && s.hasNext, "inline-block");
     }
 
-    setShown(hintModal, s.hintOpen, "flex");
+    setDisplay(hintModal, s.hintOpen, "flex");
 
-    setShown(sigilSheet, s.sigilPickerOpen, "flex");
+    setDisplay(sigilSheet, s.sigilPickerOpen, "flex");
     if (s.sigilPickerOpen) {
       const key = JSON.stringify(s.sigils);
       if (key !== lastSigilKey) {
@@ -801,12 +836,12 @@ function syncDom(): void {
       lastSigilKey = "";
     }
   } else {
-    setShown(hintModal, false);
-    setShown(sigilSheet, false);
+    setDisplay(hintModal, false);
+    setDisplay(sigilSheet, false);
   }
 
   const campOpen = !!campaign && campaign.isOpen();
-  campaignEl.classList.toggle("open", campOpen);
+  setClass(campaignEl, "open", campOpen);
   if (campOpen && campaign) syncCampaign(campaign);
 }
 
@@ -919,10 +954,10 @@ function syncCampaign(c: CampaignBridge): void {
     const d = DOMES[id];
     const open = isDomeUnlocked(id, cleared);
     const sum = domeStarSummary(id, starsMap);
-    (b.querySelector(".n") as HTMLElement).textContent = `${d.index}. ${d.name}`;
-    (b.querySelector(".s") as HTMLElement).textContent = open ? `★ ${sum.earned}/${sum.max}` : "🔒 Locked";
-    b.classList.toggle("active", id === domeId);
-    b.classList.toggle("locked", !open);
+    setText(b.querySelector(".n")!, `${d.index}. ${d.name}`);
+    setText(b.querySelector(".s")!, open ? `★ ${sum.earned}/${sum.max}` : "🔒 Locked");
+    setClass(b, "active", id === domeId);
+    setClass(b, "locked", !open);
     b.style.borderColor = id === domeId ? d.palette.accentHex : "";
     (b.querySelector(".n") as HTMLElement).style.color = id === domeId ? d.palette.accentHex : "";
   }
@@ -950,44 +985,44 @@ function syncCampaign(c: CampaignBridge): void {
     const st = stages[i];
     const p = pts[i]!;
     if (!st) continue;
-    n.dataset.stage = st.id;
+    if (n.dataset.stage !== st.id) n.dataset.stage = st.id;
     n.style.left = `${p.x}%`;
     n.style.top = `${p.y}%`;
     const open = isStageUnlocked(st.id, cleared);
     const done = isStageCleared(st.id, cleared);
     const stars = starsMap[st.id] ?? 0;
-    n.childNodes[0]!.textContent = open ? String(st.index) : "🔒";
-    (n.querySelector(".stars") as HTMLElement).textContent = done ? "★".repeat(stars) + "☆".repeat(Math.max(0, 3 - stars)) : "";
+    setText(n.childNodes[0]!, open ? String(st.index) : "🔒");
+    setText(n.querySelector(".stars")!, done ? "★".repeat(stars) + "☆".repeat(Math.max(0, 3 - stars)) : "");
     const tag = n.querySelector(".tag") as HTMLElement;
-    tag.textContent = st.index === 12 && open ? "BOSS" : open && !done && fresh.has(st.id) ? "NEW" : "";
-    (n.querySelector(".nm") as HTMLElement).textContent = st.name;
-    n.classList.toggle("done", done);
-    n.classList.toggle("locked", !open);
-    n.classList.toggle("boss", st.index === 12);
-    n.classList.toggle("sel", st.id === selected);
+    setText(tag, st.index === 12 && open ? "BOSS" : open && !done && fresh.has(st.id) ? "NEW" : "");
+    setText(n.querySelector(".nm")!, st.name);
+    setClass(n, "done", done);
+    setClass(n, "locked", !open);
+    setClass(n, "boss", st.index === 12);
+    setClass(n, "sel", st.id === selected);
   }
 
   const st = getStage(selected || CAMPAIGN_START_ID);
   const open = isStageUnlocked(st.id, cleared);
   const done = isStageCleared(st.id, cleared);
   const stDome = DOMES[st.domeId];
-  infoTitle.textContent = open ? `${stDome.name} · Stage ${st.index}: ${st.name}` : `🔒 Locked — ${stDome.name} Stage ${st.index}`;
-  infoBody.textContent = open
+  setText(infoTitle, open ? `${stDome.name} · Stage ${st.index}: ${st.name}` : `🔒 Locked — ${stDome.name} Stage ${st.index}`);
+  setText(infoBody, open
     ? st.flavor
     : st.index === 1
       ? `Defeat Dome ${stDome.index - 1} Stage 12 to unlock ${stDome.name}.`
-      : `Clear Stage ${st.index - 1} of ${stDome.name} to unlock this stage.`;
+      : `Clear Stage ${st.index - 1} of ${stDome.name} to unlock this stage.`);
   const starLabel = done ? ` · Best ${"★".repeat(starsMap[st.id] ?? 0)}` : "";
   const bossTag = st.bossId ? ` · Boss: ${stDome.bossName}` : "";
   const pts2 = pointsForClear(st.depth);
-  infoMeta.textContent = `Depth ${st.depth} ${pipText(st.depth)} ${difficultyLabel(st.depth)} · ${st.waves} Waves · ${st.pads.length} Pads · Lives ${livesForDepth(st.depth)}${bossTag}${open ? ` · +${pts2} Lattice pt` : ""}${starLabel}`;
-  playBtn.disabled = !open;
-  playBtn.textContent = done ? "REPLAY" : "PLAY";
+  setText(infoMeta, `Depth ${st.depth} ${pipText(st.depth)} ${difficultyLabel(st.depth)} · ${st.waves} Waves · ${st.pads.length} Pads · Lives ${livesForDepth(st.depth)}${bossTag}${open ? ` · +${pts2} Lattice pt` : ""}${starLabel}`);
+  setDisabled(playBtn, !open);
+  setText(playBtn, done ? "REPLAY" : "PLAY");
 
   for (const [tab, b] of hubBtns) {
     const ok = c.hubUnlocked(tab);
-    b.classList.toggle("locked", !ok);
-    b.textContent = ok ? tab.toUpperCase() : `🔒 ${tab.toUpperCase()}`;
+    setClass(b, "locked", !ok);
+    setText(b, ok ? tab.toUpperCase() : `🔒 ${tab.toUpperCase()}`);
   }
 }
 
