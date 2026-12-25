@@ -1,279 +1,211 @@
 import Phaser from "phaser";
 import { GAME_HEIGHT, GAME_WIDTH, HUD_HEIGHT, MAP_ROWS, TILE_SIZE, type GridPos } from "../data/map";
-import { TOWERS, TOWER_IDS, type TowerId } from "../data/towers";
 import { Palette } from "../palette";
-import { applySprite } from "./sprites";
 import { UiButton } from "./UiButton";
-import { BTN_H, FONT_BTN, FONT_BTN_SM, FONT_HUD, FONT_TITLE, MENU_BTN_H, MENU_BTN_W, type UiRect } from "./ui";
+import { BTN_H, FONT_BODY, FONT_BTN, FONT_BTN_SM, FONT_HUD, type UiRect } from "./ui";
 
-const HUD_Y = MAP_ROWS * TILE_SIZE;
+const HUD_Y = MAP_ROWS * TILE_SIZE; // 672
+const TOP_H = 44;
 
-type TowerCard = {
-  id: TowerId;
-  box: Phaser.GameObjects.Rectangle;
-  icon: Phaser.GameObjects.Image;
-  name: Phaser.GameObjects.Text;
-  cost: Phaser.GameObjects.Text;
-  reason: Phaser.GameObjects.Text;
-  mark: Phaser.GameObjects.Rectangle;
-  rect: UiRect;
-  available: boolean;
+export type HudArgs = {
+  gold: number;
+  lives: number;
+  maxLives: number;
+  stageTitle: string;
+  depth: number;
+  depthLabel: string;
+  depthPips: string;
+  wave: number;
+  totalWaves: number;
+  waveActive: boolean;
+  canStart: boolean;
+  earlyBonus: number;
+  speedMult: number;
+  paused: boolean;
+  towers: number;
+  enemiesAlive: number;
+  outcome: "playing" | "won" | "lost";
+  starsEarned: number;
+  spoilsCount: number;
+  hasNext: boolean;
 };
 
 export class Hud {
   private readonly goldText: Phaser.GameObjects.Text;
   private readonly livesText: Phaser.GameObjects.Text;
-  private readonly depthText: Phaser.GameObjects.Text;
   private readonly waveText: Phaser.GameObjects.Text;
+  private readonly stageText: Phaser.GameObjects.Text;
+  private readonly statusText: Phaser.GameObjects.Text;
+
+  private readonly menuBtn: UiButton;
+  private readonly speedBtn: UiButton;
+  private readonly pauseBtn: UiButton;
   private readonly startBtn: UiButton;
-  private readonly cancelBtn: UiButton;
+
   private readonly overlay: Phaser.GameObjects.Rectangle;
-  private readonly overlayText: Phaser.GameObjects.Text;
-  private readonly returnBtn: UiButton;
-  private readonly menuEndBtn: UiButton;
-  private readonly cards: TowerCard[] = [];
-  private readonly towerRects: Record<string, UiRect> = {};
-  readonly startRect: UiRect;
-  readonly inscribeRect: UiRect = { x: 0, y: 0, w: 0, h: 0 };
-  readonly returnRect: UiRect;
-  readonly nextRect: UiRect;
-  readonly menuRect: UiRect;
-  readonly menuEndRect: UiRect;
-  readonly cancelRect: UiRect;
+  private readonly overlayCard: Phaser.GameObjects.Rectangle;
+  private readonly overlayTitle: Phaser.GameObjects.Text;
+  private readonly overlayStars: Phaser.GameObjects.Text;
+  private readonly overlaySub: Phaser.GameObjects.Text;
   private readonly nextBtn: UiButton;
+  private readonly campaignBtn: UiButton;
+  private readonly bastionBtn: UiButton;
+
+  readonly menuRect: UiRect;
+  readonly speedRect: UiRect;
+  readonly pauseRect: UiRect;
+  readonly startRect: UiRect;
+  readonly nextRect: UiRect;
+  readonly campaignRect: UiRect;
+  readonly returnRect: UiRect;
+  readonly inscribeRect: UiRect = { x: 0, y: 0, w: 0, h: 0 };
 
   constructor(
     scene: Phaser.Scene,
-    onSelect: (id: TowerId) => void,
-    onStart: () => void,
-    onCancel: () => void,
-    onReturn: () => void,
-    onMenu: () => void,
-    onNext: () => void,
+    handlers: {
+      onStartWave: () => void;
+      onToggleSpeed: () => void;
+      onTogglePause: () => void;
+      onMenu: () => void;
+      onNext: () => void;
+      onCampaign: () => void;
+      onReturnBastion: () => void;
+    },
   ) {
-    const style = { font: FONT_HUD, color: "#e8e0d4" };
-    this.goldText = scene.add.text(16, HUD_Y + 6, "", style).setDepth(20);
-    this.livesText = scene.add.text(200, HUD_Y + 6, "", style).setDepth(20);
-    this.depthText = scene.add.text(390, HUD_Y + 6, "", style).setDepth(20);
-    this.waveText = scene.add.text(620, HUD_Y + 6, "", style).setDepth(20);
+    // Sleek Top HUD bar (44px tall, never blocks pads)
+    const topBg = scene.add.graphics().setDepth(28);
+    topBg.fillStyle(0x0b090f, 0.9);
+    topBg.fillRect(0, 0, GAME_WIDTH, TOP_H);
+    topBg.lineStyle(1.5, Palette.goldDim, 0.75);
+    topBg.lineBetween(0, TOP_H, GAME_WIDTH, TOP_H);
 
-    this.menuRect = { x: 16, y: 2, w: MENU_BTN_W, h: MENU_BTN_H };
-    new UiButton(scene, {
-      x: 16,
-      y: 2,
-      w: MENU_BTN_W,
-      h: MENU_BTN_H,
+    this.menuRect = { x: 8, y: 4, w: 84, h: 36 };
+    this.menuBtn = new UiButton(scene, {
+      ...this.menuRect,
       label: "MENU",
       depth: 30,
-      onClick: onMenu,
+      font: FONT_BTN_SM,
+      onClick: handlers.onMenu,
     });
 
-    const btnY = HUD_Y + 26;
-    const cardH = 90;
-    const cardW = 250;
-    const gap = 10;
-    const actW = 180;
-    let x = 16;
-    for (const id of TOWER_IDS) {
-      const def = TOWERS[id];
-      const cx = x + cardW / 2;
-      const cy = btnY + cardH / 2;
-      const box = scene.add
-        .rectangle(cx, cy, cardW, cardH, 0x161418, 1)
-        .setStrokeStyle(2, Palette.stoneLight)
-        .setDepth(19)
-        .setInteractive({ useHandCursor: true });
-      const icon = scene.add.image(x + 36, cy, id).setDepth(20);
-      applySprite(icon, def.sprite, 48);
-      const name = scene.add.text(x + 68, cy - 26, def.name, { font: FONT_BTN, color: "#e8e0d4" }).setDepth(20);
-      const cost = scene.add.text(x + 68, cy + 2, `${def.cost} gold`, { font: FONT_BTN_SM, color: "#c9a227" }).setDepth(20);
-      const reason = scene.add
-        .text(x + 68, cy + 22, "", { font: FONT_BTN_SM, color: "#8a8490" })
-        .setDepth(20)
-        .setVisible(false);
-      const mark = scene.add
-        .rectangle(cx, cy, cardW, cardH)
-        .setStrokeStyle(3, Palette.goldBright)
-        .setFillStyle(0, 0)
-        .setDepth(21)
-        .setVisible(false);
-      const rect: UiRect = { x, y: btnY, w: cardW, h: cardH };
-      const card: TowerCard = { id, box, icon, name, cost, reason, mark, rect, available: true };
-      this.cards.push(card);
-      this.towerRects[id] = rect;
-      box.on("pointerover", () => {
-        if (card.available) box.setStrokeStyle(3, Palette.gold);
-      });
-      box.on("pointerout", () => this.paintCard(card, false));
-      box.on("pointerdown", () => {
-        if (!card.available) return;
-        box.setFillStyle(0x3a2a18, 1).setStrokeStyle(3, Palette.goldBright);
-      });
-      box.on("pointerup", (pointer: Phaser.Input.Pointer) => {
-        if (pointer.rightButtonDown() || !card.available) return;
-        this.paintCard(card, false);
-        onSelect(id);
-      });
-      x += cardW + gap;
-    }
+    const topStyle = { font: 'bold 17px Georgia, "Times New Roman", serif', color: "#f0e6d2" };
+    this.goldText = scene.add.text(108, 12, "", { ...topStyle, color: "#f5d364" }).setDepth(30);
+    this.livesText = scene.add.text(236, 12, "", { ...topStyle, color: "#f26b6b" }).setDepth(30);
+    this.waveText = scene.add.text(358, 12, "", topStyle).setDepth(30);
+    this.stageText = scene.add
+      .text(496, 14, "", { font: '14px Georgia, "Times New Roman", serif', color: "#c9bece" })
+      .setDepth(30);
 
-    const actY = btnY + (cardH - BTN_H) / 2;
-    this.cancelRect = { x: x + 8, y: actY, w: 160, h: BTN_H };
-    this.cancelBtn = new UiButton(scene, {
-      x: this.cancelRect.x,
-      y: actY,
-      w: 160,
-      h: BTN_H,
-      label: "CANCEL",
-      depth: 19,
-      onClick: onCancel,
+    this.speedRect = { x: GAME_WIDTH - 170, y: 4, w: 68, h: 36 };
+    this.speedBtn = new UiButton(scene, {
+      ...this.speedRect,
+      label: "1x",
+      depth: 30,
+      font: FONT_BTN_SM,
+      onClick: handlers.onToggleSpeed,
     });
-    this.cancelBtn.setVisible(false);
 
-    const startX = GAME_WIDTH - 16 - actW;
-    this.startRect = { x: startX, y: actY, w: actW, h: BTN_H };
+    this.pauseRect = { x: GAME_WIDTH - 94, y: 4, w: 86, h: 36 };
+    this.pauseBtn = new UiButton(scene, {
+      ...this.pauseRect,
+      label: "PAUSE",
+      depth: 30,
+      font: FONT_BTN_SM,
+      onClick: handlers.onTogglePause,
+    });
+
+    // Clean Bottom Bar (y = 672..792)
+    this.statusText = scene.add
+      .text(20, HUD_Y + 18, "", { font: FONT_HUD, color: "#f0cf65" })
+      .setDepth(20);
+    scene.add
+      .text(20, HUD_Y + 52, "Click any glowing stone pad to build · Click a tower to upgrade, swap Sigil, or set target", {
+        font: FONT_BODY,
+        color: "#b8afc0",
+        wordWrap: { width: 650 },
+      })
+      .setDepth(20);
+
+    const startW = 240;
+    this.startRect = { x: GAME_WIDTH - 20 - startW, y: HUD_Y + Math.floor((HUD_HEIGHT - BTN_H) / 2), w: startW, h: BTN_H };
     this.startBtn = new UiButton(scene, {
-      x: startX,
-      y: actY,
-      w: actW,
-      h: BTN_H,
-      label: "START WAVE",
+      ...this.startRect,
+      label: "CALL WAVE",
       style: "emph",
-      depth: 19,
-      onClick: onStart,
+      depth: 20,
+      onClick: handlers.onStartWave,
     });
 
+    // Crisp Victory / Defeat Summary Overlay
+    const cx = GAME_WIDTH / 2;
+    const cy = (GAME_HEIGHT - HUD_HEIGHT) / 2 + 20;
     this.overlay = scene.add
-      .rectangle(GAME_WIDTH / 2, (GAME_HEIGHT - HUD_HEIGHT) / 2, GAME_WIDTH, MAP_ROWS * TILE_SIZE, Palette.overlay, 0.72)
+      .rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, Palette.overlay, 0.78)
       .setDepth(40)
       .setVisible(false);
-    this.overlayText = scene.add
-      .text(GAME_WIDTH / 2, (GAME_HEIGHT - HUD_HEIGHT) / 2, "", {
-        font: FONT_TITLE,
-        color: "#e8c547",
-        align: "center",
-      })
-      .setOrigin(0.5)
+    this.overlayCard = scene.add
+      .rectangle(cx, cy, 620, 340, 0x16121d, 0.98)
+      .setStrokeStyle(2.5, Palette.gold)
       .setDepth(41)
       .setVisible(false);
+    this.overlayTitle = scene.add
+      .text(cx, cy - 132, "", { font: 'bold 40px Georgia, "Times New Roman", serif', color: "#f5d364" })
+      .setOrigin(0.5, 0)
+      .setDepth(42)
+      .setVisible(false);
+    this.overlayStars = scene.add
+      .text(cx, cy - 78, "", { font: 'bold 38px Georgia, "Times New Roman", serif', color: "#ffd85e" })
+      .setOrigin(0.5, 0)
+      .setDepth(42)
+      .setVisible(false);
+    this.overlaySub = scene.add
+      .text(cx, cy - 22, "", { font: FONT_BODY, color: "#e6dfd2", align: "center", lineSpacing: 6 })
+      .setOrigin(0.5, 0)
+      .setDepth(42)
+      .setVisible(false);
 
-    const btnW = 280;
-    const endGap = 16;
-    const rowW = btnW * 2 + endGap;
-    const rowX = (GAME_WIDTH - rowW) / 2;
-    const rowY = (GAME_HEIGHT - HUD_HEIGHT) / 2 + 50;
-    this.nextRect = { x: rowX, y: rowY, w: btnW, h: BTN_H };
+    const btnW = 180;
+    const gap = 14;
+    const rowW = btnW * 3 + gap * 2;
+    const rowX = cx - rowW / 2;
+    const rowY = cy + 68;
+
+    this.nextRect = { x: rowX, y: rowY, w: btnW, h: BTN_H - 12 };
     this.nextBtn = new UiButton(scene, {
-      x: rowX,
-      y: rowY,
-      w: btnW,
-      h: BTN_H,
-      label: "NEXT",
+      ...this.nextRect,
+      label: "NEXT STAGE",
       style: "emph",
-      depth: 42,
-      onClick: onNext,
+      depth: 43,
+      font: FONT_BTN,
+      onClick: handlers.onNext,
     });
     this.nextBtn.setVisible(false);
 
-    this.returnRect = { x: rowX + btnW + endGap, y: rowY, w: btnW, h: BTN_H };
-    this.returnBtn = new UiButton(scene, {
-      x: this.returnRect.x,
-      y: rowY,
-      w: btnW,
-      h: BTN_H,
+    this.campaignRect = { x: rowX + btnW + gap, y: rowY, w: btnW, h: BTN_H - 12 };
+    this.campaignBtn = new UiButton(scene, {
+      ...this.campaignRect,
+      label: "CAMPAIGN",
+      style: "normal",
+      depth: 43,
+      font: FONT_BTN,
+      onClick: handlers.onCampaign,
+    });
+    this.campaignBtn.setVisible(false);
+
+    this.returnRect = { x: rowX + (btnW + gap) * 2, y: rowY, w: btnW, h: BTN_H - 12 };
+    this.bastionBtn = new UiButton(scene, {
+      ...this.returnRect,
       label: "BASTION",
-      style: "emph",
-      depth: 42,
-      onClick: onReturn,
+      style: "normal",
+      depth: 43,
+      font: FONT_BTN,
+      onClick: handlers.onReturnBastion,
     });
-    this.returnBtn.setVisible(false);
-
-    const endMenuW = 280;
-    const menuEndY = rowY + BTN_H + 12;
-    this.menuEndRect = { x: (GAME_WIDTH - endMenuW) / 2, y: menuEndY, w: endMenuW, h: BTN_H };
-    this.menuEndBtn = new UiButton(scene, {
-      x: this.menuEndRect.x,
-      y: menuEndY,
-      w: endMenuW,
-      h: BTN_H,
-      label: "MAIN MENU",
-      depth: 42,
-      onClick: onMenu,
-    });
-    this.menuEndBtn.setVisible(false);
+    this.bastionBtn.setVisible(false);
   }
 
-  refresh(args: {
-    gold: number;
-    lives: number;
-    waveNumber: number;
-    waveTotal: number;
-    waveActive: boolean;
-    selected: TowerId | null;
-    placing: boolean;
-    outcome: "playing" | "won" | "lost";
-    canStart: boolean;
-    depth: number;
-    difficulty: string;
-    pips: string;
-    canNext: boolean;
-  }): void {
-    this.goldText.setText(`Gold  ${args.gold}`);
-    this.livesText.setText(`Lives  ${args.lives}`);
-    this.depthText.setText(`Depth ${args.depth}  ${args.pips}  ${args.difficulty}`);
-    const waveLabel = args.waveNumber <= 0 ? `Wave  —  / ${args.waveTotal}` : `Wave  ${args.waveNumber}  / ${args.waveTotal}`;
-    this.waveText.setText(waveLabel);
-
-    for (const card of this.cards) {
-      const def = TOWERS[card.id];
-      const need = def.cost - args.gold;
-      const selected = args.selected === card.id;
-      card.available = need <= 0 && args.outcome === "playing";
-      card.cost.setText(`${def.cost} gold`);
-      if (need > 0) {
-        card.cost.setColor("#8a8490");
-        card.reason.setVisible(true).setColor("#d4544a").setText(`Need ${need} more gold`);
-        card.icon.setAlpha(0.45);
-        card.name.setColor("#8a8490");
-      } else {
-        card.cost.setColor("#c9a227");
-        card.reason.setVisible(false);
-        card.icon.setAlpha(1);
-        card.name.setColor("#e8e0d4");
-      }
-      card.mark.setVisible(selected);
-      this.paintCard(card, selected);
-    }
-
-    this.cancelBtn.setVisible(args.placing && args.outcome === "playing");
-
-    const can = args.canStart && args.outcome === "playing";
-    this.startBtn.setLabel(args.waveActive ? "INCOMING" : args.waveNumber >= args.waveTotal ? "ENDED" : "START WAVE");
-    this.startBtn.setEnabled(can);
-
-    const ended = args.outcome === "won" || args.outcome === "lost";
-    if (args.outcome === "won") {
-      this.overlay.setVisible(true);
-      this.overlayText.setVisible(true).setColor("#e8c547").setText("The path holds.\nYou win.");
-    } else if (args.outcome === "lost") {
-      this.overlay.setVisible(true);
-      this.overlayText.setVisible(true).setColor("#d4544a").setText("The gate is overrun.\nYou lose.");
-    } else {
-      this.overlay.setVisible(false);
-      this.overlayText.setVisible(false);
-    }
-    const showNext = args.outcome === "won" && args.canNext;
-    this.nextBtn.setVisible(showNext);
-    this.returnBtn.setVisible(ended);
-    this.returnBtn.setLabel(showNext ? "BASTION" : "RETURN TO BASTION");
-    const returnX = showNext ? this.nextRect.x + this.nextRect.w + 16 : (GAME_WIDTH - this.returnRect.w) / 2;
-    this.returnBtn.root.setX(returnX);
-    this.returnRect.x = returnX;
-    this.menuEndBtn.setVisible(ended);
-  }
-
-  isOverHud(worldY: number): boolean {
-    return worldY >= HUD_Y;
+  isOverHud(y: number): boolean {
+    return y >= HUD_Y || y <= TOP_H;
   }
 
   isOverMenu(x: number, y: number): boolean {
@@ -281,41 +213,70 @@ export class Hud {
     return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
   }
 
-  rects(): {
-    startWave: UiRect;
-    inscribe: UiRect;
-    towers: Record<string, UiRect>;
-    returnToBastion: UiRect;
-    next: UiRect | null;
-    menuButton: UiRect;
-    menuEnd: UiRect;
-    cancelPlace: UiRect | null;
-  } {
-    return {
-      startWave: this.startRect,
-      inscribe: this.inscribeRect,
-      towers: this.towerRects,
-      returnToBastion: this.returnRect,
-      next: this.nextBtn.root.visible ? this.nextRect : null,
-      menuButton: this.menuRect,
-      menuEnd: this.menuEndRect,
-      cancelPlace: this.cancelBtn.visible ? this.cancelRect : null,
-    };
-  }
+  refresh(a: HudArgs): void {
+    this.goldText.setText(`Gold ${a.gold}`);
+    this.livesText.setText(`Lives ${a.lives}`);
+    this.waveText.setText(`Wave ${a.wave}/${a.totalWaves}`);
+    this.stageText.setText(`${a.stageTitle} · D${a.depth} ${a.depthPips}`);
 
-  private paintCard(card: TowerCard, selected: boolean): void {
-    if (!card.available) {
-      card.box.setFillStyle(0x121014, 1).setStrokeStyle(2, Palette.stone);
-      return;
+    this.speedBtn.setLabel(`${a.speedMult}x`);
+    this.pauseBtn.setLabel(a.paused ? "RESUME" : "PAUSE");
+
+    this.statusText.setText(
+      a.paused
+        ? "PAUSED — Press RESUME or Space to continue"
+        : `Towers: ${a.towers}  ·  Foes: ${a.enemiesAlive}  ·  ${a.depthLabel}`,
+    );
+
+    if (a.outcome !== "playing") {
+      this.startBtn.setEnabled(false);
+      this.startBtn.setLabel(a.outcome === "won" ? "CLEARED" : "FALLEN");
+    } else if (a.canStart) {
+      this.startBtn.setEnabled(true);
+      this.startBtn.setLabel(a.earlyBonus > 0 ? `EARLY WAVE +${a.earlyBonus}g` : a.wave === 0 ? "START WAVE 1" : `CALL WAVE ${a.wave + 1}`);
+    } else {
+      this.startBtn.setEnabled(false);
+      this.startBtn.setLabel("INCOMING...");
     }
-    if (selected) {
-      card.box.setFillStyle(0x2a2014, 1).setStrokeStyle(3, Palette.goldBright);
-      return;
+
+    const done = a.outcome !== "playing";
+    this.overlay.setVisible(done);
+    this.overlayCard.setVisible(done);
+    this.overlayTitle.setVisible(done);
+    this.overlayStars.setVisible(done && a.outcome === "won");
+    this.overlaySub.setVisible(done);
+    this.nextBtn.setVisible(done && a.outcome === "won" && a.hasNext);
+    this.campaignBtn.setVisible(done);
+    this.bastionBtn.setVisible(done);
+
+    if (done) {
+      this.menuBtn.setEnabled(false);
+      this.speedBtn.setEnabled(false);
+      this.pauseBtn.setEnabled(false);
+      if (a.outcome === "won") {
+        this.overlayTitle.setText("STAGE CLEARED!").setColor("#f5d364");
+        const s = Math.max(1, Math.min(3, a.starsEarned));
+        this.overlayStars.setText("★ ".repeat(s) + "☆ ".repeat(3 - s));
+        this.overlaySub.setText(
+          `Lives remaining: ${a.lives}/${a.maxLives}  ·  Spoils collected: ${a.spoilsCount}\nAccount XP & Ember Lattice point awarded.`,
+        );
+      } else {
+        this.overlayTitle.setText("SANCTUM FALLEN").setColor("#e05a5a");
+        this.overlaySub.setText(
+          `Reached Wave ${a.wave}/${a.totalWaves}.\nUpgrade your towers, swap Sigils, or strengthen loadouts in the Bastion.`,
+        );
+      }
+    } else {
+      this.menuBtn.setEnabled(true);
+      this.speedBtn.setEnabled(true);
+      this.pauseBtn.setEnabled(true);
     }
-    card.box.setFillStyle(0x161418, 1).setStrokeStyle(2, Palette.stoneLight);
   }
 }
 
-export function pointerToCell(x: number, y: number): GridPos {
-  return { col: Math.floor(x / TILE_SIZE), row: Math.floor(y / TILE_SIZE) };
+export function pointerToCell(worldX: number, worldY: number): GridPos {
+  return {
+    col: Math.floor(worldX / TILE_SIZE),
+    row: Math.floor(worldY / TILE_SIZE),
+  };
 }

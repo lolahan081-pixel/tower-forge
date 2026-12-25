@@ -4,7 +4,7 @@ The last fortress that still guards a gate against the Hollow mist. Dark fantasy
 
 ## Pillars
 
-- **Frames, not guns.** A placed tower is a frame: sockets, base stats, and a tag (Spire = projectile, Font = spell, Totem = aura). A newly built frame auto-sockets a free starter Sigil so it can fire immediately; without a Sigil it is inert.
+- **Frames, not guns.** Four playable tower frames (`Ember Spire`, `Blood Font`, `Frost Obelisk`, `Storm Pylon`) — each with sockets, base stats, role tags, Tier 1–3 in-battle upgrades, and targeting priorities (`first` / `strong` / `close` / `last`). A newly built frame auto-sockets a starter Sigil so it fires immediately.
 - **Prepare in the Bastion, fight in the Breach.** Runes, Relics, and the Ember Lattice are set in the hub, per tower type. In battle only the main Sigil can be swapped.
 - **Ease in.** A main menu greets the player. Features unlock one by one as Depths are cleared, so the first Breach is only frames and a Sigil. Locked Bastion tabs stay visible with a lock and a “Clear Depth N” hint. Drops never grant a type that is still locked.
 - **Data-first.** Towers, Sigils, Runes, Relics, affixes, currency, drops, Depths, Atlas nodes, map layouts, Lattice nodes, unlocks, enemies, and enemy mods live in typed data files and are looked up by id.
@@ -15,7 +15,7 @@ The last fortress that still guards a gate against the Hollow mist. Dark fantasy
 
 ## Core loop
 
-Main menu (Start / Continue, Bastion, How to Play, Settings) → optionally prepare in the Bastion → open the Ember Atlas and pick a node → Enter Breach (~10 waves, Unique boss on the last) → pick a frame from the bar, place it on a glowing cell (confirm on a phone), tap a placed frame to change its Sigil or sell it → fight, shop between waves, auto-collect spoils → clear the node to unlock its neighbors, award account XP and Lattice points, unlock any new systems, take spoils into the stash. After a win, Next returns to the Atlas with the newly opened road highlighted. Menu is reachable from the hub and from a Breach.
+Main menu (Play Campaign, Bastion Hub, How to Play, Settings) → Kingdom Rush-style 3-Dome Campaign Map (`Ashen Vale`, `Blighted Mire`, `Obsidian Spire` — 12 stages per Dome = 36 unique stages) → preview smooth curved path + tower pads and click `PLAY STAGE` → click any carved stone build pad (11–15 curated pads per stage) to open the radial build ring with live range preview → click a built tower for the radial action ring (`UPGRADE` Tier 1–3, `SIGIL` swap, `TARGET` priority, `SELL` 70%) → call waves (with early-call gold bonus), toggle `1x/2x` speed or `PAUSE`, shop between waves → Victory/Defeat summary with 1–3 star rating, spoils, and `NEXT STAGE` / `CAMPAIGN` / `BASTION`. Clearing Stage 12 of a Dome defeats its Dome Boss and unlocks the next Dome.
 
 ## Unlock order
 
@@ -35,7 +35,7 @@ Conditions and tutorial copy live in `src/data/unlocks.ts`. Existing saves inher
 - **Drops.** Enemies drop Relics, Sigils, Runes, and currency (weights in data; rares and the boss drop more). Locked types are omitted. Loot auto-collects into spoils, shown at the end of a Breach, then moves to the stash.
 - **Currency (fully random crafting).** Kindle Shard, Ash Mote, Crown Cinder, Sovereign Ember, Rift Salt, Null Ash, Blight Heart (corrupt, then locks), Unbinding Tear (Lattice respec). Used at the Ember Forge once it is open.
 - **Stash & Depth.** Stash lists all items, gems, and currency. Node Depth (1–10) is data-driven: HP, counts, speed, wave density, elite chance, lives, starting gold, and boss HP. Depths 1–3 stay relaxed; the curve steps up at Depth 4 (Harsh), then Dire and Sovereign. Depth number and a difficulty mark appear on the Atlas card and the battle HUD. Clearing awards account XP and unspent Lattice points.
-- **Ember Atlas.** A 12-node campaign graph, each with its own path layout (short roads early; switchbacks, loops, crossing and multi-spawn paths later). Clearing a node unlocks its neighbors; Depth rises farther from the Ash Gate. The node card shows Depth, difficulty, and a path preview. Designed so a story layer can be added later.
+- **3-Dome Campaign Map & Smooth Pathways.** 3 dark-fantasy Domes × 12 unique stages = 36 stages in `src/data/domes.ts` (`Ashen Vale`, `Blighted Mire`, `Obsidian Spire`), each with its own biome palette, scenic props, smooth Catmull-Rom spline roads (`src/sim/path.ts`) cached onto an offscreen canvas (`src/game/drawMap.ts`) for 60fps performance, 11–15 non-overlapping strategic stone build pads (`src/game/PadRing.ts`), 1–3 star progression, and a unique Stage 12 Dome Boss (`Cinder Warden`, `Mire Matriarch`, `Hollow Sovereign`).
 - **Ember Lattice.** ~40 nodes: Spire (projectile), Font (spell), Totem (aura, future-facing), and an economy center. Small nodes, notables, and three trade-off keystones (Ashen Volley, Sanguine Font, Crown of Cinders). Bind adjacent nodes with points. Bonuses are global or tag-scoped.
 - **Enemy rarity.** After Depth 3: Normal / Magic (1–2 mods) / Rare (3–4, ember outline) / Unique packs at later Depths, plus the Unique boss (Hollow Sovereign) on wave 10. Mods: Fleet Ash, Cinder Hide, Rime Hide, Slag Plate, Smoldering, Cinder Split, Ward Shell, Haste Paean, Close Ward.
 

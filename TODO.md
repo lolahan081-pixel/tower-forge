@@ -1,17 +1,16 @@
 # Next steps
 
-Shipped: main menu, progressive unlocks, sockets, Bastion loadouts, Relics and affixes, drops and spoils, the between-wave shop (with explanation), Forge currency, stash, Ember Atlas campaign with twelve unique path layouts, Ember Lattice, enemy rarity and pack mods, stage-1 pixel sprites (icons, tower idle/attack, enemy walk, hit flash, death puff, per-element impacts), data-driven Depth difficulty, a win → Next → Atlas highlight flow, and a clearer in-battle place / inspect / Sigil / sell flow.
+Shipped: main menu, progressive unlocks, 4 tower frames with Tier 1–3 upgrades & targeting priorities, Kingdom Rush-style 3-Dome × 12-stage Campaign Map (36 distinct stages across Ashen Vale, Blighted Mire, and Obsidian Spire with 1–3 star ratings and 3 Dome Bosses), smooth Catmull-Rom curved pathways with cached biome terrain & props, 11–15 curated stone tower build pads per stage with radial build/action rings, floating damage/crit numbers, early-wave gold bonus, 1x/2x speed & pause, sockets, Bastion loadouts with unspent Lattice badge, Relics and affixes, drops and spoils, between-wave shop, Forge currency, stash, ~40-node Ember Lattice, enemy rarity and pack mods, and stage-1 pixel sprites.
 
 Deferred:
 
-1. **Breach map items.** Droppable/craftable maps with mods that raise quantity and rarity. The Ember Atlas is the campaign map for now.
+1. **Breach map items.** Droppable/craftable maps with mods that raise quantity and rarity.
 2. **Totem frames and aura Sigils.** Lattice Totem nodes are already tagged for them.
 3. Forge Relic paging when the bag is longer than one page.
-4. Sound, and a later story/campaign layer on the Atlas.
+4. Sound effects / ambient audio, and a narrative layer per Dome.
 5. Authoritative multiplayer and player trade of currency, Sigils, Runes, and Relics.
 
 Sprite stages 2+:
 
-6. **Skill VFX.** Larger charges, nova petals, chain arcs, and socket-proc flourishes beyond the small impact puffs.
-7. **Map tiles and decor.** Path stones, ash, gate, and background props so layouts are not flat color tiles.
-8. **UI frames.** Panel borders, buttons, and sockets as pixel frames instead of plain rectangles.
+6. **Skill VFX.** Larger charges, nova petals, chain arcs, and socket-proc flourishes beyond impact bursts.
+7. **Custom pixel UI frames.** Ornate panel borders and sockets as pixel art frames.

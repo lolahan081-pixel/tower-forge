@@ -40,17 +40,19 @@ export class Enemy {
   wardTaken = 1;
   flashLeft = 0;
   sprite: Phaser.GameObjects.Sprite;
+  shadow: Phaser.GameObjects.Ellipse;
   outline: Phaser.GameObjects.Arc;
   hpBg: Phaser.GameObjects.Rectangle;
   hpFill: Phaser.GameObjects.Rectangle;
   shieldFill: Phaser.GameObjects.Rectangle;
 
   constructor(scene: Phaser.Scene) {
+    this.shadow = scene.add.ellipse(0, 0, 20, 9, 0x000000, 0.48).setVisible(false).setDepth(4);
     this.sprite = scene.add.sprite(0, 0, "wretch").setVisible(false).setDepth(5);
     this.outline = scene.add.circle(0, 0, 12, 0, 0).setStrokeStyle(2, Palette.gold).setVisible(false).setDepth(4);
-    this.hpBg = scene.add.rectangle(0, 0, 20, 3, 0x1a1212, 1).setVisible(false).setDepth(6);
-    this.hpFill = scene.add.rectangle(0, 0, 20, 3, 0x6e1a1a, 1).setVisible(false).setDepth(7);
-    this.shieldFill = scene.add.rectangle(0, 0, 20, 2, Palette.cold, 1).setVisible(false).setDepth(7);
+    this.hpBg = scene.add.rectangle(0, 0, 22, 5, 0x0e0a0c, 0.95).setStrokeStyle(1, 0x000000, 0.9).setVisible(false).setDepth(6);
+    this.hpFill = scene.add.rectangle(0, 0, 20, 3, 0xd43838, 1).setVisible(false).setDepth(7);
+    this.shieldFill = scene.add.rectangle(0, 0, 20, 2, Palette.coldBright, 1).setVisible(false).setDepth(7);
   }
 
   reset(
@@ -102,6 +104,7 @@ export class Enemy {
     this.flashLeft = 0;
     applySprite(this.sprite, def.sprite, def.display);
     this.sprite.setVisible(true).setActive(true);
+    this.shadow.setSize(def.radius * 2.1, Math.max(7, def.radius * 0.85)).setVisible(true);
     this.applyRarityTint();
     playSpriteAnim(this.sprite, def.walkAnim, false);
     this.hpBg.setVisible(true);
@@ -168,6 +171,7 @@ export class Enemy {
     this.flashLeft = 0;
     this.sprite.anims.stop();
     this.sprite.setVisible(false).setActive(false).clearTint();
+    this.shadow.setVisible(false);
     this.outline.setVisible(false);
     this.hpBg.setVisible(false);
     this.hpFill.setVisible(false);
@@ -176,9 +180,21 @@ export class Enemy {
 
   private applyRarityTint(): void {
     this.sprite.clearTint();
-    if (this.rarity === "magic") this.sprite.setTint(0xa8c8e0);
-    else if (this.rarity === "rare") this.sprite.setTint(0xffc080);
-    else if (this.rarity === "unique") this.sprite.setTint(0xffe08a);
+    if (this.rarity === "magic") {
+      this.sprite.setTint(0x9ed4f8);
+      return;
+    }
+    if (this.rarity === "rare") {
+      this.sprite.setTint(0xffb866);
+      return;
+    }
+    if (this.rarity === "unique") {
+      if (this.def?.id === "cinder-warden") this.sprite.setTint(0xff9448);
+      else if (this.def?.id === "mire-matriarch") this.sprite.setTint(0xb684ff);
+      else this.sprite.setTint(0xffe08a);
+      return;
+    }
+    if (this.def?.id === "stalker") this.sprite.setTint(0x70e8a4);
   }
 
   private applySample(sample: PathSample): void {
@@ -186,6 +202,7 @@ export class Enemy {
     this.y = sample.y;
     this.progress = sample.progress;
     this.sprite.setPosition(this.x, this.y);
+    this.shadow.setPosition(this.x, this.y + this.radius * 0.72);
   }
 
   private syncOutline(): void {

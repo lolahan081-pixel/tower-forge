@@ -1,5 +1,5 @@
 import Phaser from "phaser";
-import { ATLAS_START_ID, getAtlasNode } from "../data/atlas";
+import { CAMPAIGN_START_ID, nextPlayableStage } from "../data/domes";
 import { GAME_HEIGHT, GAME_WIDTH } from "../data/map";
 import { getProfile, markHasStarted, markUnlockSeen, persistProfile, resetProfile } from "../data/profile";
 import { pendingUnlocks } from "../data/unlocks";
@@ -168,12 +168,8 @@ export class MenuScene extends Phaser.Scene {
   private onStart(): void {
     markHasStarted();
     persistProfile();
-    if (getProfile().highestDepthCleared <= 0 && !getProfile().seenBattleHint) {
-      const node = getAtlasNode(ATLAS_START_ID);
-      startScene(this, "game", { depth: node.depth, layoutId: node.layoutId, atlasNodeId: node.id });
-    } else {
-      startScene(this, "bastion");
-    }
+    const next = nextPlayableStage(getProfile().clearedAtlasNodes) || CAMPAIGN_START_ID;
+    startScene(this, "bastion", { openAtlas: true, focusNodeId: next });
   }
 
   private goBastion(): void {
@@ -232,7 +228,7 @@ export class MenuScene extends Phaser.Scene {
   }
 
   private startLabelText(): string {
-    return getProfile().hasStarted ? "CONTINUE" : "START";
+    return getProfile().hasStarted ? "CONTINUE CAMPAIGN" : "PLAY CAMPAIGN";
   }
 
   private maybeShowUnlock(): void {

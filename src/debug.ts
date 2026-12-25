@@ -18,7 +18,7 @@ export type UiRects = {
   tabStash?: UiRect;
   tabForge?: UiRect;
   depthSelect?: { depths: UiRect[]; enter: UiRect; close: UiRect } | null;
-  atlas?: { nodes: Record<string, UiRect>; enter: UiRect; close: UiRect; selected: string; newlyOpened?: string[] } | null;
+  atlas?: { domes?: Record<string, UiRect>; nodes: Record<string, UiRect>; enter: UiRect; close: UiRect; selected: string; dome?: string; newlyOpened?: string[] } | null;
   next?: UiRect | null;
   shopHelpOk?: UiRect | null;
   latticeNodes?: Record<string, UiRect>;
@@ -56,6 +56,11 @@ export type UiRects = {
   } | null;
   cancelPlace?: UiRect | null;
   confirmPlace?: UiRect | null;
+  pads?: ({ id: string } & UiRect)[];
+  ringButtons?: Record<string, UiRect>;
+  speedButton?: UiRect;
+  pauseButton?: UiRect;
+  campaignButton?: UiRect | null;
   placing?: boolean;
   pendingCell?: { col: number; row: number } | null;
 };
@@ -80,24 +85,41 @@ export type GameSnapshot = {
   gold: number;
   lives: number;
   wave: number;
+  totalWaves?: number;
   waveActive: boolean;
   enemiesAlive: number;
   towers: number;
-  projectiles: number;
+  projectilesAlive?: number;
+  projectiles?: number;
   peakProjectiles: number;
   lastVolleyCount: number;
   fps: number;
   outcome: "playing" | "won" | "lost";
-  selected: string;
+  starsEarned?: number;
+  selected?: string;
   panelOpen: boolean;
   helpVisible: boolean;
   layoutId?: string;
   mapName?: string;
   atlasNodeId?: string;
+  domeId?: string;
+  stageIndex?: number;
+  padCount?: number;
   depth?: number;
+  depthLabel?: string;
+  depthPips?: string;
   mapFlavor?: string;
   inventory: GemSnap[];
-  towerSockets: {
+  lastTower?: {
+    id: string;
+    tier?: number;
+    priority?: string;
+    sockets: (GemSnap | null)[];
+    resolved: ResolvedAttack;
+  } | null;
+  spoilsCount?: number;
+  shopOpen?: boolean;
+  towerSockets?: {
     col: number;
     row: number;
     sockets: (GemSnap | null)[];
@@ -149,6 +171,12 @@ export type TowerForgeDebug = {
   markHasStarted?: () => void;
   openAtlas?: () => void;
   enterAtlasNode?: (id: string) => boolean;
+  switchDome?: (domeId: string) => void;
+  unlockAllDomes?: () => void;
+  buildOnPad?: (padIndex: number, towerId?: string) => boolean;
+  upgradeTower?: (index?: number) => boolean;
+  cycleTarget?: (index?: number) => string | null;
+  getPads?: () => { id: string; x: number; y: number }[];
   previewDepth?: (depth: number) => unknown;
 };
 

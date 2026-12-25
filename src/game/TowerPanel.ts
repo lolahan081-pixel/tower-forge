@@ -243,6 +243,14 @@ export class TowerPanel {
     this.refresh();
   }
 
+  showPicker(tower: PlacedTower): void {
+    this.tower = tower;
+    this.layoutAround(tower);
+    this.inspect.setVisible(false);
+    this.setInspectInput(false);
+    this.openPicker();
+  }
+
   hide(): void {
     this.tower = null;
     this.inspect.setVisible(false);
@@ -256,7 +264,7 @@ export class TowerPanel {
     const tower = this.tower;
     const def = TOWERS[tower.id];
     this.title.setText(def.name);
-    const refund = sellRefund(def.cost);
+    const refund = sellRefund(tower.investedGold);
     this.sellBtn.setLabel(`SELL  ${refund}`);
     const sigil = tower.sockets[0] && tower.sockets[0].kind === "sigil" ? tower.sockets[0] : null;
     if (sigil) {

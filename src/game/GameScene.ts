@@ -1,34 +1,59 @@
 import Phaser from "phaser";
-import { ENEMIES, type EnemyId } from "../data/enemies";
+import { ENEMIES, isBossEnemy, type EnemyId } from "../data/enemies";
 import { makeGem, type GemInstance } from "../data/items";
 import { allowedDropsFor, rollKillDrops, type SpoilsItem } from "../data/drops";
-import { buildBreachWaves, bossHpScale, difficultyLabel, goldScale, hpScale, livesForDepth, pipText, speedScale, startingGoldForDepth, depthPreview } from "../data/depths";
+import {
+  buildStageWaves,
+  bossHpScale,
+  difficultyLabel,
+  goldScale,
+  hpScale,
+  livesForDepth,
+  pipText,
+  speedScale,
+  startingGoldForDepth,
+  depthPreview,
+} from "../data/depths";
 import { rarityGoldMult, rarityHpMult, rollEnemyPack, type EnemyRarity } from "../data/enemyMods";
-import { ATLAS_START_ID, getAtlasNode, isAtlasNodeId, newlyUnlockedNeighbors, nextAtlasTarget } from "../data/atlas";
-import { getMapLayout, isMapLayoutId, type MapLayout } from "../data/maps";
-import { awardBreachClear, collectSpoils, getProfile, markBattleHintSeen, markShopHintSeen, persistProfile, setHighestDepthCleared } from "../data/profile";
+import {
+  CAMPAIGN_START_ID,
+  DOMES,
+  getStage,
+  isStageId,
+  nextStageId,
+  type StageDef,
+  type TowerPadDef,
+} from "../data/domes";
+import {
+  awardBreachClear,
+  collectSpoils,
+  getProfile,
+  markBattleHintSeen,
+  markShopHintSeen,
+  persistProfile,
+  setHighestDepthCleared,
+  unlockAllCampaignStages,
+} from "../data/profile";
 import { isFeatureUnlocked } from "../data/unlocks";
 import { makeRelic, type RelicId, type RelicRarity } from "../data/relics";
-import {
-  GAME_HEIGHT,
-  GAME_WIDTH,
-  MAP_ROWS,
-  STARTING_GOLD,
-  STARTING_LIVES,
-  TILE_SIZE,
-  cellCenter,
-  firstBuildableNearPath,
-  isBuildableTile,
-  isInBounds,
-} from "../data/map";
+import { GAME_HEIGHT, GAME_WIDTH, STARTING_GOLD, STARTING_LIVES } from "../data/map";
 import { isSigilId, SIGILS } from "../data/sigils";
 import { latticeForTags } from "../data/lattice";
 import { grantSocketXp, resolveLoadout, sigilFitsFrame, type ResolvedAttack } from "../data/stats";
-import { sellRefund, TOWERS, isTowerId, type TowerId } from "../data/towers";
+import {
+  MAX_TOWER_TIER,
+  nextTargetPriority,
+  sellRefund,
+  TOWERS,
+  isTowerId,
+  upgradeCost,
+  type TowerId,
+} from "../data/towers";
 import { Palette } from "../palette";
-import { collectInRadius, findChainTarget, findNearestToExit } from "../sim/combat";
+import { collectInRadius, findChainTarget, findTarget } from "../sim/combat";
+import { DamageTextPool } from "../sim/DamageTextPool";
 import { EnemyPool, tickEnemyAuras, type Enemy } from "../sim/EnemyPool";
-import { routesForPaths, type PathRoute } from "../sim/path";
+import { routesForControlPaths, type PathRoute } from "../sim/path";
 import { impactAnimFor } from "../data/sprites";
 import { FxPool } from "../sim/FxPool";
 import { BeamPool, NovaPool, ProjectilePool } from "../sim/ProjectilePool";
@@ -37,57 +62,60 @@ import type { GameSnapshot, GemSnap } from "../debug";
 import { BattleHint } from "./BattleHint";
 import { MessagePopup } from "./MessagePopup";
 import { HelpOverlay } from "./HelpOverlay";
-import { Hud, pointerToCell } from "./Hud";
+import { Hud, type HudArgs } from "./Hud";
+import { PadRing } from "./PadRing";
 import { rollShopOffers } from "../data/shop";
 import { ShopOverlay } from "./ShopOverlay";
 import { TowerPanel } from "./TowerPanel";
 import { SpoilsOverlay } from "./SpoilsOverlay";
-import { drawBoard } from "./drawMap";
+import { drawStageBoard } from "./drawMap";
 import { gemName } from "./gems";
 import { applySprite, hookAttackIdle, playSpriteAnim } from "./sprites";
 import { generateTextures } from "./textures";
 import type { PlacedTower } from "./towerState";
-import { hoveredUiLabels, UiButton } from "./UiButton";
-import { BTN_H, containsRect, MENU_BTN_H, pointerWorld, prepareSceneInput, startScene, type UiRect } from "./ui";
+import { hoveredUiLabels } from "./UiButton";
+import { pointerWorld, prepareSceneInput, startScene } from "./ui";
 
 export type Outcome = "playing" | "won" | "lost";
 
 export class GameScene extends Phaser.Scene {
   private gold = STARTING_GOLD;
   private lives = STARTING_LIVES;
+  private maxLives = STARTING_LIVES;
   private outcome: Outcome = "playing";
-  private selected: TowerId | null = null;
+  private starsEarned = 0;
+
   private towers: PlacedTower[] = [];
-  private occupied = new Set<string>();
   private enemies!: EnemyPool;
   private projectiles!: ProjectilePool;
   private beams!: BeamPool;
   private novas!: NovaPool;
   private fx!: FxPool;
+  private dmgText!: DamageTextPool;
   private waves = new WaveController();
+
   private hud!: Hud;
+  private padRing!: PadRing;
   private panel!: TowerPanel;
   private help!: HelpOverlay;
   private battleHint!: BattleHint;
   private lastTower: PlacedTower | null = null;
   private spoilsOverlay!: SpoilsOverlay;
   private spoils: SpoilsItem[] = [];
+
   private depth = 1;
-  private atlasNodeId = ATLAS_START_ID;
-  private layout: MapLayout = getMapLayout("cinder-approach");
-  private routes: PathRoute[] = routesForPaths(getMapLayout("cinder-approach").paths);
+  private stage: StageDef = getStage(CAMPAIGN_START_ID);
+  private routes: PathRoute[] = routesForControlPaths(getStage(CAMPAIGN_START_ID).paths, 8);
   private spawnPathIndex = 0;
+
   private shopHint!: MessagePopup;
   private dropGuarantee: "off" | "relic" | "rune" | "sigil" | "currency" = "off";
   private forceRarity: "off" | EnemyRarity = "off";
   private shop!: ShopOverlay;
+
+  private speedMult = 1;
   private timeScale = 1;
-  private tileGlow!: Phaser.GameObjects.Graphics;
-  private ghost!: Phaser.GameObjects.Sprite;
-  private ghostRange!: Phaser.GameObjects.Graphics;
-  private confirmBtn!: UiButton;
-  private confirmRect: UiRect = { x: 0, y: 0, w: 0, h: 0 };
-  private pendingCell: { col: number; row: number } | null = null;
+  private paused = false;
   private hudDirty = true;
   private fpsEma = 60;
   private stressMode = false;
@@ -100,69 +128,54 @@ export class GameScene extends Phaser.Scene {
     super("game");
   }
 
-  init(data?: { depth?: number; layoutId?: string; atlasNodeId?: string }): void {
-    const nodeId = data?.atlasNodeId && isAtlasNodeId(data.atlasNodeId) ? data.atlasNodeId : ATLAS_START_ID;
-    const node = getAtlasNode(nodeId);
-    this.atlasNodeId = node.id;
-    this.depth = data?.depth && data.depth > 0 ? data.depth : node.depth;
-    const layoutId = data?.layoutId && isMapLayoutId(data.layoutId) ? data.layoutId : node.layoutId;
-    this.layout = getMapLayout(layoutId);
-    this.routes = routesForPaths(this.layout.paths);
+  init(data?: { depth?: number; stageId?: string; atlasNodeId?: string }): void {
+    const rawId = data?.stageId ?? data?.atlasNodeId;
+    const id = rawId && isStageId(rawId) ? rawId : CAMPAIGN_START_ID;
+    this.stage = getStage(id);
+    this.depth = data?.depth && data.depth > 0 ? data.depth : this.stage.depth;
+    this.routes = routesForControlPaths(this.stage.paths, 8);
     this.spawnPathIndex = 0;
   }
 
   create(): void {
     this.resetBattleState();
-    this.waves.useWaves(buildBreachWaves(this.depth));
-    this.lives = livesForDepth(this.depth);
+    this.waves.useWaves(buildStageWaves(this.stage));
+    this.maxLives = livesForDepth(this.depth);
+    this.lives = this.maxLives;
     generateTextures(this);
     prepareSceneInput(this);
-    drawBoard(this, this.layout);
+    drawStageBoard(this, this.stage, this.routes);
 
     this.enemies = new EnemyPool(this, 64);
     this.projectiles = new ProjectilePool(this, 96);
     this.beams = new BeamPool(this, 24);
-    this.novas = new NovaPool(this, 8);
-    this.fx = new FxPool(this, applySprite, 24);
+    this.novas = new NovaPool(this, 10);
+    this.fx = new FxPool(this, applySprite, 28);
+    this.dmgText = new DamageTextPool(this, 32, 42);
 
-    this.tileGlow = this.add.graphics().setDepth(2);
-    this.ghostRange = this.add.graphics().setDepth(3);
-    this.ghost = this.add.sprite(0, 0, "ember-spire").setDepth(4).setVisible(false).setAlpha(0.75);
-    this.confirmBtn = new UiButton(this, {
-      x: 0,
-      y: 0,
-      w: 168,
-      h: BTN_H,
-      label: "PLACE",
-      style: "emph",
-      depth: 25,
-      onClick: () => this.confirmPending(),
+    this.padRing = new PadRing(this, this.stage.pads, {
+      getGold: () => this.gold,
+      towerOnPad: (padId) => this.towerOnPad(padId),
+      onBuild: (pad, towerId) => this.tryBuildOnPad(pad, towerId),
+      onUpgrade: (tower) => this.tryUpgrade(tower),
+      onOpenSigil: (tower) => this.openSigilPicker(tower),
+      onCycleTarget: (tower) => this.cycleTarget(tower),
+      onSell: (tower) => {
+        this.trySell(tower);
+      },
     });
-    this.confirmBtn.setVisible(false);
 
     this.input.mouse?.disableContextMenu();
 
-    this.hud = new Hud(
-      this,
-      (id) => {
-        this.toggleBuild(id);
-      },
-      () => {
-        this.tryStartWave();
-      },
-      () => {
-        this.cancelBuild();
-      },
-      () => {
-        this.returnToBastion();
-      },
-      () => {
-        this.returnToMenu();
-      },
-      () => {
-        this.returnToAtlas();
-      },
-    );
+    this.hud = new Hud(this, {
+      onStartWave: () => this.tryStartWave(),
+      onToggleSpeed: () => this.toggleSpeed(),
+      onTogglePause: () => this.togglePause(),
+      onMenu: () => this.returnToMenu(),
+      onNext: () => this.enterNextStage(),
+      onCampaign: () => this.returnToCampaign(),
+      onReturnBastion: () => this.returnToBastion(),
+    });
 
     this.help = new HelpOverlay(this, () => {
       this.hudDirty = true;
@@ -179,6 +192,7 @@ export class GameScene extends Phaser.Scene {
       this.spoils = [];
       this.hudDirty = true;
     });
+
     this.shop = new ShopOverlay(
       this,
       () => this.gold,
@@ -192,19 +206,23 @@ export class GameScene extends Phaser.Scene {
         this.hudDirty = true;
       },
     );
+
     const scaleParam = Number(new URLSearchParams(window.location.search).get("timescale") ?? "1");
     this.timeScale = Number.isFinite(scaleParam) && scaleParam > 0 ? Math.min(12, scaleParam) : 1;
 
     this.shopHint = new MessagePopup(this, 92);
+
     this.input.on("pointermove", (pointer: Phaser.Input.Pointer) => {
-      if (pointer.wasTouch || this.pendingCell) return;
+      if (this.outcome !== "playing" || this.panel.visible || this.shop.visible || this.battleHint.visible) return;
       const pt = pointerWorld(this, pointer);
-      this.followGhost(pt.x, pt.y);
+      this.padRing.onPointerMove(pt.x, pt.y);
     });
+
     this.input.on("pointerdown", (pointer: Phaser.Input.Pointer) => {
       const pt = pointerWorld(this, pointer);
       if (pointer.rightButtonDown()) {
-        this.cancelBuild();
+        this.padRing.close();
+        if (this.panel.visible) this.panel.hide();
         return;
       }
       if (this.shopHint.visible) {
@@ -228,56 +246,48 @@ export class GameScene extends Phaser.Scene {
         return;
       }
       if (this.panel.visible) {
-        const open = this.panel.openTower;
         this.panel.handleTap(pt.x, pt.y);
-        if (!this.panel.visible && open) this.showTowerRange(null);
         return;
       }
-      if (this.confirmBtn.visible && containsRect(this.confirmRect, pt.x, pt.y)) return;
+      if (this.outcome !== "playing") return;
       if (this.hud.isOverMenu(pt.x, pt.y) || this.hud.isOverHud(pt.y)) return;
-      const cell = pointerToCell(pt.x, pt.y);
-      const existing = this.towerAt(cell.col, cell.row);
-      if (existing) {
-        this.cancelBuild();
-        this.lastTower = existing;
-        this.panel.show(existing);
-        this.showTowerRange(existing);
+
+      if (this.padRing.visible) {
+        this.padRing.handleTap(pt.x, pt.y);
         return;
       }
-      if (this.selected) {
-        if (this.confirmToPlace(pointer)) {
-          this.setPendingCell(cell.col, cell.row);
-          return;
+
+      const pad = this.padRing.padAt(pt.x, pt.y);
+      if (pad) {
+        const existing = this.towerOnPad(pad.id);
+        if (existing) {
+          this.lastTower = existing;
+          this.padRing.openInspect(existing);
+        } else {
+          this.padRing.openBuild(pad);
         }
-        if (this.tryBuild(cell.col, cell.row, this.selected)) this.afterPlace();
-        else this.followGhost(pt.x, pt.y);
-        return;
       }
     });
 
-    this.input.keyboard?.on("keydown-ONE", () => {
-      this.toggleBuild("ember-spire");
-    });
-    this.input.keyboard?.on("keydown-TWO", () => {
-      this.toggleBuild("blood-font");
-    });
     this.input.keyboard?.on("keydown-SPACE", () => {
-      this.tryStartWave();
+      if (this.paused) this.togglePause();
+      else this.tryStartWave();
     });
     this.input.keyboard?.on("keydown-ESC", () => {
       if (this.panel.visible) {
-        this.panel.handleTap(-1, -1);
-        if (!this.panel.visible) this.showTowerRange(null);
+        this.panel.hide();
         return;
       }
-      this.cancelBuild();
+      if (this.padRing.visible) {
+        this.padRing.close();
+        return;
+      }
+      this.togglePause();
     });
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.input.off("pointermove");
       this.input.off("pointerdown");
-      this.input.keyboard?.off("keydown-ONE");
-      this.input.keyboard?.off("keydown-TWO");
       this.input.keyboard?.off("keydown-SPACE");
       this.input.keyboard?.off("keydown-ESC");
       this.tweens.killAll();
@@ -295,16 +305,17 @@ export class GameScene extends Phaser.Scene {
 
   private resetBattleState(): void {
     this.gold = startingGoldForDepth(this.depth);
-    this.lives = livesForDepth(this.depth);
+    this.maxLives = livesForDepth(this.depth);
+    this.lives = this.maxLives;
     this.outcome = "playing";
-    this.selected = null;
-    this.pendingCell = null;
+    this.starsEarned = 0;
     this.towers = [];
-    this.occupied = new Set();
     this.lastTower = null;
     this.spoils = [];
     this.dropGuarantee = "off";
     this.forceRarity = "off";
+    this.speedMult = 1;
+    this.paused = false;
     this.hudDirty = true;
     this.fpsEma = 60;
     this.stressMode = false;
@@ -313,27 +324,51 @@ export class GameScene extends Phaser.Scene {
     this.waves = new WaveController();
   }
 
-  private returnToBastion(): void {
+  private toggleSpeed(): void {
+    this.speedMult = this.speedMult === 1 ? 2 : 1;
+    this.hudDirty = true;
+  }
+
+  private togglePause(): void {
+    if (this.outcome !== "playing") return;
+    this.paused = !this.paused;
+    this.hudDirty = true;
+  }
+
+  private collectPendingSpoils(): void {
     if (this.spoils.length > 0) collectSpoils(this.spoils);
     this.spoils = [];
     persistProfile();
+  }
+
+  private returnToBastion(): void {
+    this.collectPendingSpoils();
     startScene(this, "bastion");
   }
 
-  private returnToAtlas(): void {
-    if (this.spoils.length > 0) collectSpoils(this.spoils);
-    this.spoils = [];
-    persistProfile();
-    const cleared = getProfile().clearedAtlasNodes;
-    const next = nextAtlasTarget(cleared, this.atlasNodeId);
-    const opened = newlyUnlockedNeighbors(this.atlasNodeId, cleared);
-    startScene(this, "bastion", { openAtlas: true, focusNodeId: next ?? this.atlasNodeId, newlyOpened: opened });
+  private returnToCampaign(): void {
+    this.collectPendingSpoils();
+    const next = nextStageId(this.stage.id);
+    startScene(this, "bastion", {
+      openAtlas: true,
+      focusNodeId: next ?? this.stage.id,
+      newlyOpened: next ? [next] : [],
+    });
+  }
+
+  private enterNextStage(): void {
+    this.collectPendingSpoils();
+    const next = nextStageId(this.stage.id);
+    if (!next) {
+      this.returnToCampaign();
+      return;
+    }
+    const st = getStage(next);
+    startScene(this, "game", { stageId: st.id, depth: st.depth });
   }
 
   private returnToMenu(): void {
-    if (this.spoils.length > 0) collectSpoils(this.spoils);
-    this.spoils = [];
-    persistProfile();
+    this.collectPendingSpoils();
     startScene(this, "menu");
   }
 
@@ -346,12 +381,21 @@ export class GameScene extends Phaser.Scene {
   }
 
   private stepUpdate(time: number, delta: number): void {
-    const dtMs = delta * this.timeScale;
-    const dtSec = dtMs * 0.001;
     const instantFps = this.game.loop.actualFps;
     if (Number.isFinite(instantFps) && instantFps > 0) {
       this.fpsEma = this.fpsEma * 0.9 + instantFps * 0.1;
     }
+    if (this.paused) {
+      if (this.hudDirty) {
+        this.hud.refresh(this.hudArgs());
+        this.hudDirty = false;
+      }
+      return;
+    }
+
+    const dtMs = Math.min(50, delta) * this.timeScale * this.speedMult;
+    const dtSec = dtMs * 0.001;
+
     if (this.projectiles.active.length > this.peakProjectiles) {
       this.peakProjectiles = this.projectiles.active.length;
     }
@@ -364,6 +408,7 @@ export class GameScene extends Phaser.Scene {
       this.beams.step(dtSec);
       this.novas.step(dtSec);
       this.fx.step(dtSec);
+      this.dmgText.step(dtSec);
       if (this.waves.endIfClear(this.enemies.livingCount)) {
         this.hudDirty = true;
         if (!this.waves.hasMoreWaves) this.setOutcome("won");
@@ -373,6 +418,7 @@ export class GameScene extends Phaser.Scene {
       this.beams.step(dtSec);
       this.novas.step(dtSec);
       this.fx.step(dtSec);
+      this.dmgText.step(dtSec);
     }
 
     const pulse = 0.55 + 0.45 * Math.sin(time / 180);
@@ -387,33 +433,44 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  tryBuild(col: number, row: number, towerId: TowerId): boolean {
+  private towerOnPad(padId: string): PlacedTower | undefined {
+    for (let i = 0; i < this.towers.length; i++) {
+      const t = this.towers[i];
+      if (t && t.padId === padId) return t;
+    }
+    return undefined;
+  }
+
+  tryBuildOnPad(pad: TowerPadDef, towerId: TowerId): boolean {
     if (this.outcome !== "playing") return false;
-    if (!this.canBuildAt(col, row)) return false;
-    const key = `${col},${row}`;
-    if (this.occupied.has(key)) return false;
+    if (this.towerOnPad(pad.id)) return false;
     const def = TOWERS[towerId];
     if (this.gold < def.cost) return false;
 
-    const { x, y } = cellCenter(col, row);
+    const { x, y } = pad;
     const runes = getProfile().loadouts[towerId]?.runes ?? [];
     const sockets: (GemInstance | null)[] = [makeGem("sigil", def.starterSigil), ...runes];
-    const sprite = this.add.sprite(x, y, def.id).setDepth(4);
-    applySprite(sprite, def.sprite, 32);
+
+    const shadow = this.add.ellipse(x + 2, y + 10, 34, 14, 0x000000, 0.45).setDepth(3);
+    const tierGfx = this.add.graphics().setDepth(3);
+    const sprite = this.add.sprite(x, y - 4, def.id).setDepth(5);
+    applySprite(sprite, def.sprite, 36);
+    this.tintTowerSprite(sprite, towerId);
     hookAttackIdle(sprite);
     playSpriteAnim(sprite, def.idleAnim, false);
+
     const rangeGfx = this.add.graphics().setDepth(2).setVisible(false);
-    rangeGfx.lineStyle(1, def.accent, 0.35);
-    rangeGfx.strokeCircle(x, y, def.stats.range);
-    const badge = this.add.image(x, y - 28, "no-sigil").setDepth(9).setVisible(false);
-    applySprite(badge, "no-sigil", 24);
+    const badge = this.add.image(x, y - 30, "no-sigil").setDepth(9).setVisible(false);
+    applySprite(badge, "no-sigil", 22);
 
     const tower: PlacedTower = {
-      col,
-      row,
+      padId: pad.id,
       id: towerId,
       x,
       y,
+      tier: 1,
+      investedGold: def.cost,
+      priority: "first",
       sockets,
       resolved: resolveLoadout(
         def,
@@ -421,25 +478,110 @@ export class GameScene extends Phaser.Scene {
         sockets.slice(1),
         getProfile().loadouts[towerId]?.relics ?? [],
         latticeForTags(SIGILS[def.starterSigil].tags),
+        1,
       ),
       cooldown: 0,
       sprite,
+      shadow,
+      tierGfx,
       rangeGfx,
       badge,
     };
+
     this.towers.push(tower);
     this.lastTower = tower;
-    this.syncBadge(tower);
-    this.occupied.add(key);
     this.gold -= def.cost;
+    this.paintTowerTier(tower);
+    this.syncBadge(tower);
+    this.padRing.refreshPadVisuals();
     this.hudDirty = true;
-    this.redrawGlow();
+
+    // Pop-in build flourish
+    const baseScaleX = sprite.scaleX;
+    const baseScaleY = sprite.scaleY;
+    sprite.setScale(baseScaleX * 0.65, baseScaleY * 0.65);
+    this.tweens.add({ targets: sprite, scaleX: baseScaleX, scaleY: baseScaleY, duration: 140, ease: "Back.Out" });
+    this.novas.spawn(x, y, 28, def.accent);
     return true;
+  }
+
+  private tintTowerSprite(sprite: Phaser.GameObjects.Sprite, towerId: TowerId): void {
+    sprite.clearTint();
+    if (towerId === "frost-obelisk") sprite.setTint(0x88dcff);
+    else if (towerId === "storm-pylon") sprite.setTint(0xffe478);
+  }
+
+  private paintTowerTier(tower: PlacedTower): void {
+    const g = tower.tierGfx;
+    g.clear();
+    const accent = TOWERS[tower.id].accent;
+    if (tower.tier >= 2) {
+      g.lineStyle(2.5, tower.tier >= 3 ? Palette.goldBright : accent, 0.9);
+      g.strokeEllipse(tower.x, tower.y + 3, 40, 24);
+    }
+    if (tower.tier >= 3) {
+      g.lineStyle(2, Palette.goldBright, 0.95);
+      g.strokeEllipse(tower.x, tower.y + 3, 46, 28);
+    }
+    // Tier pips below tower
+    for (let i = 0; i < tower.tier; i++) {
+      const px = tower.x - (tower.tier - 1) * 5 + i * 10;
+      g.fillStyle(Palette.goldBright, 1);
+      g.fillCircle(px, tower.y + 15, 2.5);
+    }
+  }
+
+  tryUpgrade(tower: PlacedTower): boolean {
+    if (this.outcome !== "playing") return false;
+    if (tower.tier >= MAX_TOWER_TIER) return false;
+    const cost = upgradeCost(TOWERS[tower.id], tower.tier);
+    if (this.gold < cost) return false;
+    this.gold -= cost;
+    tower.tier += 1;
+    tower.investedGold += cost;
+    this.recompute(tower);
+    this.paintTowerTier(tower);
+    this.novas.spawn(tower.x, tower.y, 36, Palette.goldBright);
+    this.hudDirty = true;
+    return true;
+  }
+
+  private cycleTarget(tower: PlacedTower): void {
+    tower.priority = nextTargetPriority(tower.priority);
+    this.hudDirty = true;
+  }
+
+  private openSigilPicker(tower: PlacedTower): void {
+    this.lastTower = tower;
+    this.panel.showPicker(tower);
+  }
+
+  private earlyCallBonus(): number {
+    if (this.outcome !== "playing" || !this.waves.hasMoreWaves) return 0;
+    if (this.waves.active && this.waves.allSpawned && this.enemies.livingCount > 0) {
+      return 12 + this.depth * 3;
+    }
+    return 0;
+  }
+
+  private canCallWave(): boolean {
+    if (this.outcome !== "playing") return false;
+    if (this.waves.canStart()) return true;
+    return this.earlyCallBonus() > 0;
   }
 
   tryStartWave(): boolean {
     if (this.outcome !== "playing") return false;
     if (this.shop.visible) this.shop.hide();
+    const bonus = this.earlyCallBonus();
+    if (bonus > 0) {
+      this.waves.active = false;
+      this.gold += bonus;
+      const r0 = this.routes[0];
+      if (r0 && r0.pointCount > 0) {
+        this.dmgText.spawn(r0.pointsX[0]! + 36, r0.pointsY[0]!, bonus, { gold: true });
+      }
+    }
     if (!this.waves.startNext()) return false;
     this.hudDirty = true;
     return true;
@@ -451,7 +593,11 @@ export class GameScene extends Phaser.Scene {
     if (invIndex < 0) return false;
     const incoming = inv.splice(invIndex, 1)[0];
     if (!incoming) return false;
-    if (incoming.kind !== "sigil" || !isSigilId(incoming.defId) || !sigilFitsFrame(SIGILS[incoming.defId].tags, TOWERS[tower.id].tags)) {
+    if (
+      incoming.kind !== "sigil" ||
+      !isSigilId(incoming.defId) ||
+      !sigilFitsFrame(SIGILS[incoming.defId].tags, TOWERS[tower.id].tags)
+    ) {
       inv.push(incoming);
       return false;
     }
@@ -473,32 +619,52 @@ export class GameScene extends Phaser.Scene {
     return true;
   }
 
+  private trySell(tower: PlacedTower): boolean {
+    if (this.outcome !== "playing") return false;
+    const idx = this.towers.indexOf(tower);
+    if (idx < 0) return false;
+    this.towers.splice(idx, 1);
+    const sigil = tower.sockets[0];
+    if (sigil && sigil.kind === "sigil") {
+      getProfile().sigilInventory.push(sigil);
+      persistProfile();
+    }
+    const refund = sellRefund(tower.investedGold);
+    this.gold += refund;
+    this.dmgText.spawn(tower.x, tower.y, refund, { gold: true });
+    tower.sprite.destroy();
+    tower.shadow.destroy();
+    tower.tierGfx.destroy();
+    tower.rangeGfx.destroy();
+    tower.badge.destroy();
+    if (this.lastTower === tower) this.lastTower = this.towers[0] ?? null;
+    if (this.panel.openTower === tower) this.panel.hide();
+    this.padRing.close();
+    this.padRing.refreshPadVisuals();
+    this.hudDirty = true;
+    return true;
+  }
+
   private recompute(tower: PlacedTower): void {
     const loadout = getProfile().loadouts[tower.id];
     const sigil = tower.sockets[0] && tower.sockets[0].kind === "sigil" ? tower.sockets[0] : null;
     const tags = sigil && isSigilId(sigil.defId) ? SIGILS[sigil.defId].tags : [];
-    tower.resolved = resolveLoadout(TOWERS[tower.id], sigil, tower.sockets.slice(1), loadout?.relics ?? [], latticeForTags(tags));
+    tower.resolved = resolveLoadout(
+      TOWERS[tower.id],
+      sigil,
+      tower.sockets.slice(1),
+      loadout?.relics ?? [],
+      latticeForTags(tags),
+      tower.tier,
+    );
     this.syncBadge(tower);
-    this.syncRangeGfx(tower);
-    if (this.panel.openTower === tower) {
-      this.panel.refresh();
-      this.showTowerRange(tower);
-    }
+    if (this.panel.openTower === tower) this.panel.refresh();
   }
 
   private syncBadge(tower: PlacedTower): void {
     tower.badge.setVisible(tower.resolved.behaviour === "none");
     if (!tower.badge.visible) tower.badge.setAlpha(1);
   }
-
-  private towerAt(col: number, row: number): PlacedTower | undefined {
-    for (let i = 0; i < this.towers.length; i++) {
-      const t = this.towers[i];
-      if (t && t.col === col && t.row === row) return t;
-    }
-    return undefined;
-  }
-
 
   private nextRoute(): PathRoute {
     const routes = this.routes;
@@ -513,7 +679,7 @@ export class GameScene extends Phaser.Scene {
     if (!getProfile().seenShopHint) {
       this.shopHint.show(
         "The Ashen Peddler",
-        "This stall appears between waves. Spend gold from kills and waves on Sigils. Bought Sigils go to your bag; tap a placed frame to swap them on.\n\nRunes join the stall once you have cleared Depth 1.",
+        "Spend gold between waves on Sigils. Bought Sigils go to your bag — click any built tower and choose SIGIL to swap them on.\n\nRunes join the stall once Depth 1 is cleared.",
         () => markShopHintSeen(),
       );
     }
@@ -540,29 +706,28 @@ export class GameScene extends Phaser.Scene {
         eq.push(n);
       }
     }
-    const cap = (list: string[]): string => {
-      if (list.length <= 4) return list.join(", ");
-      return `${list.slice(0, 4).join(", ")} and ${list.length - 4} more`;
-    };
+    const cap = (list: string[]): string =>
+      list.length <= 4 ? list.join(", ") : `${list.slice(0, 4).join(", ")} +${list.length - 4}`;
     return { owned: cap(names), equipped: cap(eq), runesUnlocked };
   }
 
   private spawnEnemy(id: EnemyId, forced?: EnemyRarity): void {
-    const pack =
-      id === "hollow-sovereign"
-        ? { rarity: "unique" as const, mods: [] }
-        : !isFeatureUnlocked("enemy-mods", getProfile().highestDepthCleared) && this.forceRarity === "off" && !forced
-          ? { rarity: "normal" as const, mods: [] }
-          : rollEnemyPack(this.depth, forced ?? (this.forceRarity === "off" ? undefined : this.forceRarity));
+    const boss = isBossEnemy(id);
+    const pack = boss
+      ? { rarity: "unique" as const, mods: [] }
+      : !isFeatureUnlocked("enemy-mods", getProfile().highestDepthCleared) && this.forceRarity === "off" && !forced
+        ? { rarity: "normal" as const, mods: [] }
+        : rollEnemyPack(this.depth, forced ?? (this.forceRarity === "off" ? undefined : this.forceRarity));
     const path = this.nextRoute();
     this.enemies.spawn(ENEMIES[id], {
-      hpMult: id === "hollow-sovereign" ? bossHpScale(this.depth) : hpScale(this.depth) * rarityHpMult(pack.rarity),
+      hpMult: boss ? bossHpScale(this.depth) : hpScale(this.depth) * rarityHpMult(pack.rarity),
       speedMult: speedScale(this.depth),
       goldMult: goldScale(this.depth) * rarityGoldMult(pack.rarity),
       rarity: pack.rarity,
       mods: pack.mods,
       path,
     });
+    this.hudDirty = true;
   }
 
   private stepEnemies(dtSec: number): void {
@@ -575,7 +740,7 @@ export class GameScene extends Phaser.Scene {
       if (reached) {
         this.enemies.releaseAt(i);
         if (!this.stressMode) {
-          this.lives -= 1;
+          this.lives = Math.max(0, this.lives - (enemy.def?.boss ? 5 : 1));
           this.hudDirty = true;
           if (this.lives <= 0) this.setOutcome("lost");
         }
@@ -595,7 +760,7 @@ export class GameScene extends Phaser.Scene {
       let safety = 0;
       while (tower.cooldown <= 0 && safety < 8) {
         safety += 1;
-        const target = findNearestToExit(tower.x, tower.y, resolved.range, enemies);
+        const target = findTarget(tower.x, tower.y, resolved.range, enemies, tower.priority);
         if (!target) break;
         this.fire(t, tower, resolved, target, enemies);
         tower.cooldown += 1 / resolved.attackRate;
@@ -605,6 +770,11 @@ export class GameScene extends Phaser.Scene {
 
   private fire(index: number, tower: PlacedTower, resolved: ResolvedAttack, target: Enemy, enemies: Enemy[]): void {
     playSpriteAnim(tower.sprite, TOWERS[tower.id].attackAnim, false);
+    if (!this.stressMode) {
+      // Subtle tower recoil punch
+      tower.sprite.y = tower.y - 7;
+      this.tweens.add({ targets: tower.sprite, y: tower.y - 4, duration: 90, ease: "Quad.Out" });
+    }
     if (resolved.behaviour === "nova") {
       this.fireNova(index, resolved, target, enemies);
       this.lastVolleyCount = 0;
@@ -621,8 +791,7 @@ export class GameScene extends Phaser.Scene {
   private fireProjectiles(index: number, tower: PlacedTower, resolved: ResolvedAttack, target: Enemy): void {
     const n = resolved.projectileCount;
     const base = Math.atan2(target.y - tower.y, target.x - tower.x);
-    const spread = 0.32;
-    const tint = 0xffffff;
+    const spread = 0.28;
     const mid = (n - 1) / 2;
     for (let i = 0; i < n; i++) {
       const angle = n === 1 ? base : base + (i - mid) * spread;
@@ -632,7 +801,7 @@ export class GameScene extends Phaser.Scene {
       const home = n === 1 || i === Math.round(mid);
       this.projectiles.spawn(
         tower.x,
-        tower.y,
+        tower.y - 6,
         target,
         resolved.damage,
         speed,
@@ -642,12 +811,21 @@ export class GameScene extends Phaser.Scene {
         resolved.chainCount,
         home,
         resolved.texture,
-        tint,
+        0xffffff,
         index,
         resolved.convertToCold,
       );
     }
     this.lastVolleyCount = n;
+  }
+
+  private dealDamage(enemy: Enemy, rawDamage: number, convertToCold: number, ownerIndex: number): void {
+    const crit = !this.stressMode && Math.random() < 0.12;
+    const dmg = crit ? rawDamage * 1.5 : rawDamage;
+    if (!this.stressMode) {
+      this.dmgText.spawn(enemy.x, enemy.y, dmg, { crit, cold: convertToCold >= 0.25 });
+    }
+    if (enemy.applyDamage(dmg, convertToCold)) this.killEnemy(enemy, ownerIndex);
   }
 
   private fireNova(index: number, resolved: ResolvedAttack, target: Enemy, enemies: Enemy[]): void {
@@ -657,29 +835,33 @@ export class GameScene extends Phaser.Scene {
     for (let i = 0; i < n; i++) {
       const e = this.novaHits[i];
       if (!e || !e.alive) continue;
-      if (e.applyDamage(resolved.damage, resolved.convertToCold)) this.killEnemy(e, index);
+      this.dealDamage(e, resolved.damage, Math.max(0.5, resolved.convertToCold), index);
     }
   }
 
-  private fireInstantChain(index: number, tower: PlacedTower, resolved: ResolvedAttack, first: Enemy, enemies: Enemy[]): void {
+  private fireInstantChain(
+    index: number,
+    tower: PlacedTower,
+    resolved: ResolvedAttack,
+    first: Enemy,
+    enemies: Enemy[],
+  ): void {
     let x = tower.x;
-    let y = tower.y;
+    let y = tower.y - 6;
     let current: Enemy | null = first;
     let marks = 0;
     for (let i = 0; i < this.chainMarks.length; i++) this.chainMarks[i] = null;
     const jumps = 1 + resolved.chainCount;
-    const tint = Palette.lightning;
     for (let j = 0; j < jumps && current; j++) {
       if (marks < this.chainMarks.length) {
         this.chainMarks[marks] = current;
         marks += 1;
       }
-      this.beams.spawn(x, y, current.x, current.y, tint, "spark-beam", 0.14);
+      this.beams.spawn(x, y, current.x, current.y, Palette.lightning, "spark-beam", 0.15);
       const nx = current.x;
       const ny = current.y;
       this.spawnImpact(nx, ny, "spark-bolt", resolved.convertToCold);
-      const killed = current.applyDamage(resolved.damage, resolved.convertToCold);
-      if (killed) this.killEnemy(current, index);
+      this.dealDamage(current, resolved.damage, resolved.convertToCold, index);
       x = nx;
       y = ny;
       current = findChainTarget(x, y, enemies, this.chainMarks, marks);
@@ -695,8 +877,8 @@ export class GameScene extends Phaser.Scene {
       proj.step(dtSec, enemies);
       const hit = proj.hitEnemy;
       if (hit && hit.alive) {
-        const killed = hit.applyDamage(proj.damage, proj.convertToCold);
-        if (killed) this.killEnemy(hit, proj.ownerIndex);
+        this.spawnImpact(hit.x, hit.y, proj.texture, proj.convertToCold);
+        this.dealDamage(hit, proj.damage, proj.convertToCold, proj.ownerIndex);
       }
       if (!proj.alive) this.projectiles.releaseAt(i);
     }
@@ -704,7 +886,7 @@ export class GameScene extends Phaser.Scene {
 
   private spawnImpact(x: number, y: number, texture: string, convertToCold = 0): void {
     if (this.stressMode) return;
-    this.fx.spawn(x, y, impactAnimFor(texture, convertToCold), 16);
+    this.fx.spawn(x, y, impactAnimFor(texture, convertToCold), 18);
   }
 
   private killEnemy(enemy: Enemy, ownerIndex: number): void {
@@ -717,11 +899,14 @@ export class GameScene extends Phaser.Scene {
     const splitDist = enemy.dist;
     const splitPath = enemy.path;
     const childHpMult = split && enemy.def ? Math.max(1, Math.round(enemy.maxHp * 0.4)) / enemy.def.maxHp : 0;
+
     const list = this.enemies.active;
     const idx = list.indexOf(enemy);
     if (idx >= 0) this.enemies.releaseAt(idx);
     else enemy.release();
+
     if (!this.stressMode) this.fx.spawn(puffX, puffY, "death-puff", puffSize);
+
     if (splitDef && splitPath) {
       for (let s = 0; s < 2; s++) {
         const child = this.enemies.spawn(splitDef, {
@@ -736,13 +921,16 @@ export class GameScene extends Phaser.Scene {
         child.splitOnDeath = false;
       }
     }
+
     if (this.stressMode) return;
     const tower = this.towers[ownerIndex];
     const goldMult = tower?.resolved.goldMult ?? 1;
     if (reward > 0) {
-      this.gold += Math.max(1, Math.round(reward * goldMult));
+      const gained = Math.max(1, Math.round(reward * goldMult));
+      this.gold += gained;
       this.hudDirty = true;
     }
+
     const rarity = enemy.rarity ?? "normal";
     if (this.dropGuarantee === "relic") {
       this.spoils.push({ kind: "relic", item: makeRelic("gate-seal", "magic", Math.max(1, this.depth * 2)) });
@@ -755,6 +943,7 @@ export class GameScene extends Phaser.Scene {
       const drops = rollKillDrops(rarity, this.depth, Math.random, allowedDropsFor(getProfile().highestDepthCleared));
       for (let i = 0; i < drops.length; i++) this.spoils.push(drops[i]!);
     }
+
     if (tower) {
       grantSocketXp(tower.sockets, reward);
       this.recompute(tower);
@@ -765,376 +954,213 @@ export class GameScene extends Phaser.Scene {
     if (this.outcome !== "playing") return;
     this.outcome = outcome;
     this.waves.active = false;
+    this.padRing.close();
+    if (this.panel.visible) this.panel.hide();
+    if (outcome === "won") {
+      const ratio = this.maxLives > 0 ? this.lives / this.maxLives : 1;
+      this.starsEarned = ratio >= 0.9 ? 3 : ratio >= 0.5 ? 2 : 1;
+      awardBreachClear(this.depth, this.stage.id, this.starsEarned);
+    }
     this.hudDirty = true;
-    if (outcome === "won") awardBreachClear(this.depth, this.atlasNodeId);
     if (this.spoils.length > 0) this.spoilsOverlay.show(this.spoils);
   }
 
-
-
-  private confirmToPlace(pointer: Phaser.Input.Pointer): boolean {
-    if (pointer.wasTouch) return true;
-    const h = this.scale.displaySize?.height ?? this.game.canvas.clientHeight;
-    return h <= 500;
-  }
-
-  private toggleBuild(id: TowerId): void {
-    if (this.selected === id) {
-      this.cancelBuild();
-      return;
-    }
-    this.beginBuild(id);
-  }
-
-  private beginBuild(id: TowerId): void {
-    if (this.outcome !== "playing") return;
-    if (this.gold < TOWERS[id].cost) return;
-    if (this.panel.visible) {
-      this.panel.hide();
-      this.showTowerRange(null);
-    }
-    this.selected = id;
-    this.pendingCell = null;
-    this.hideConfirm();
-    this.redrawGlow();
-    this.hudDirty = true;
-    const pointer = this.input.activePointer;
-    if (pointer && !pointer.wasTouch) this.followGhost(pointer.worldX, pointer.worldY);
-  }
-
-  private cancelBuild(): void {
-    this.selected = null;
-    this.pendingCell = null;
-    this.hideConfirm();
-    this.hideGhost();
-    this.tileGlow.clear();
-    this.hudDirty = true;
-  }
-
-  private afterPlace(): void {
-    this.pendingCell = null;
-    this.hideConfirm();
-    this.hideGhost();
-    if (this.selected && this.gold < TOWERS[this.selected].cost) this.cancelBuild();
-    else this.redrawGlow();
-  }
-
-  private tileHitsMenu(col: number, row: number): boolean {
-    const x = col * TILE_SIZE;
-    const y = row * TILE_SIZE;
-    const r = this.hud.menuRect;
-    return x < r.x + r.w && x + TILE_SIZE > r.x && y < r.y + r.h && y + TILE_SIZE > r.y;
-  }
-
-  private canBuildAt(col: number, row: number): boolean {
-    if (!isInBounds(col, row) || row >= MAP_ROWS) return false;
-    const { y } = cellCenter(col, row);
-    if (this.tileHitsMenu(col, row) || this.hud.isOverHud(y)) return false;
-    if (!isBuildableTile(col, row, this.layout.tiles)) return false;
-    return !this.occupied.has(`${col},${row}`);
-  }
-
-  private redrawGlow(): void {
-    this.tileGlow.clear();
-    if (!this.selected || this.outcome !== "playing") return;
-    this.tileGlow.fillStyle(Palette.gold, 0.1);
-    this.tileGlow.lineStyle(1, Palette.gold, 0.22);
-    for (let row = 0; row < MAP_ROWS; row++) {
-      for (let col = 0; col < 20; col++) {
-        if (!this.canBuildAt(col, row)) continue;
-        const { x, y } = cellCenter(col, row);
-        this.tileGlow.fillRect(x - 21, y - 21, 42, 42);
-        this.tileGlow.strokeRect(x - 21, y - 21, 42, 42);
-      }
-    }
-  }
-
-  private followGhost(x: number, y: number): void {
-    if (!this.ghost?.active || !this.ghostRange?.active) return;
-    if (!this.selected || !this.hud || this.hud.isOverHud(y) || this.panel.visible || this.outcome !== "playing") {
-      this.hideGhost();
-      return;
-    }
-    const { col, row } = pointerToCell(x, y);
-    this.paintGhost(col, row);
-  }
-
-  private setPendingCell(col: number, row: number): void {
-    this.pendingCell = { col, row };
-    this.paintGhost(col, row);
-    if (this.canBuildAt(col, row) && this.selected && this.gold >= TOWERS[this.selected].cost) this.layoutConfirm(col, row);
-    else this.hideConfirm();
-  }
-
-  private paintGhost(col: number, row: number): void {
-    if (!this.selected || !isInBounds(col, row) || row >= MAP_ROWS) {
-      this.hideGhost();
-      return;
-    }
-    const def = TOWERS[this.selected];
-    const { x, y } = cellCenter(col, row);
-    const ok = this.canBuildAt(col, row) && this.gold >= def.cost;
-    applySprite(this.ghost, def.sprite, 32);
-    this.ghost.setPosition(x, y).setVisible(true).setAlpha(0.8);
-    this.ghostRange.clear();
-    this.ghostRange.lineStyle(2, ok ? Palette.valid : Palette.danger, 0.85);
-    this.ghostRange.fillStyle(ok ? Palette.valid : Palette.danger, 0.08);
-    this.ghostRange.fillCircle(x, y, def.stats.range);
-    this.ghostRange.strokeCircle(x, y, def.stats.range);
-  }
-
-  private hideGhost(): void {
-    if (this.ghost?.active) this.ghost.setVisible(false);
-    if (this.ghostRange?.active) this.ghostRange.clear();
-  }
-
-  private layoutConfirm(col: number, row: number): void {
-    const { x, y } = cellCenter(col, row);
-    const w = 168;
-    const h = BTN_H;
-    let bx = x + TILE_SIZE / 2 + 8;
-    let by = y - h / 2;
-    if (bx + w > GAME_WIDTH - 8) bx = x - TILE_SIZE / 2 - 8 - w;
-    if (bx < 8) bx = 8;
-    if (by < MENU_BTN_H + 8) by = MENU_BTN_H + 8;
-    if (by + h > MAP_ROWS * TILE_SIZE - 8) by = MAP_ROWS * TILE_SIZE - 8 - h;
-    this.confirmRect = { x: bx, y: by, w, h };
-    this.confirmBtn.root.setPosition(bx, by);
-    this.confirmBtn.setVisible(true);
-  }
-
-  private hideConfirm(): void {
-    this.confirmBtn.setVisible(false);
-  }
-
-  private confirmPending(): void {
-    if (!this.selected || !this.pendingCell) return;
-    if (this.tryBuild(this.pendingCell.col, this.pendingCell.row, this.selected)) this.afterPlace();
-  }
-
-  trySell(tower: PlacedTower): boolean {
-    if (this.outcome !== "playing") return false;
-    const refund = sellRefund(TOWERS[tower.id].cost);
-    const key = `${tower.col},${tower.row}`;
-    this.occupied.delete(key);
-    this.towers = this.towers.filter((t) => t !== tower);
-    tower.sprite.destroy();
-    tower.rangeGfx.destroy();
-    tower.badge.destroy();
-    this.gold += refund;
-    if (this.lastTower === tower) this.lastTower = null;
-    if (this.panel.openTower === tower) this.panel.hide();
-    this.showTowerRange(null);
-    this.hudDirty = true;
-    this.redrawGlow();
-    return true;
-  }
-
-  private showTowerRange(tower: PlacedTower | null): void {
-    for (let i = 0; i < this.towers.length; i++) {
-      const t = this.towers[i];
-      if (!t) continue;
-      if (tower && t === tower) {
-        this.syncRangeGfx(t);
-        t.rangeGfx.setVisible(true);
-      } else {
-        t.rangeGfx.setVisible(false);
-      }
-    }
-  }
-
-  private syncRangeGfx(tower: PlacedTower): void {
-    const range = tower.resolved.range || TOWERS[tower.id].stats.range;
-    tower.rangeGfx.clear();
-    tower.rangeGfx.lineStyle(2, Palette.goldBright, 0.6);
-    tower.rangeGfx.strokeCircle(tower.x, tower.y, range);
-  }
-
-    private hudArgs() {
+  private hudArgs(): HudArgs {
+    const dome = DOMES[this.stage.domeId];
     return {
       gold: this.gold,
       lives: this.lives,
-      waveNumber: this.waves.waveNumber,
-      waveTotal: this.waves.totalWaves,
-      waveActive: this.waves.active,
-      selected: this.selected,
-      placing: this.selected !== null,
-      outcome: this.outcome,
-      canStart: this.waves.canStart(),
+      maxLives: this.maxLives,
+      stageTitle: `${dome.name} · ${this.stage.index}. ${this.stage.name}`,
       depth: this.depth,
-      difficulty: difficultyLabel(this.depth),
-      pips: pipText(this.depth),
-      canNext: this.outcome === "won" && nextAtlasTarget(getProfile().clearedAtlasNodes, this.atlasNodeId) !== null,
-    };
-  }
-
-  getSnapshot(): GameSnapshot {
-    return {
-      ready: true,
-      scene: "game",
-      gold: this.gold,
-      lives: this.lives,
+      depthLabel: difficultyLabel(this.depth),
+      depthPips: pipText(this.depth),
       wave: this.waves.waveNumber,
+      totalWaves: this.waves.totalWaves,
       waveActive: this.waves.active,
-      enemiesAlive: this.enemies.livingCount,
+      canStart: this.canCallWave(),
+      earlyBonus: this.earlyCallBonus(),
+      speedMult: this.speedMult,
+      paused: this.paused,
       towers: this.towers.length,
-      projectiles: this.projectiles.active.length,
-      peakProjectiles: this.peakProjectiles,
-      lastVolleyCount: this.lastVolleyCount,
-      fps: Math.round(this.fpsEma * 10) / 10,
+      enemiesAlive: this.enemies.livingCount,
       outcome: this.outcome,
-      selected: this.selected ?? "",
-      panelOpen: this.panel.visible,
-      helpVisible: this.help.visible,
-      layoutId: this.layout.id,
-      mapName: this.layout.name,
-      atlasNodeId: this.atlasNodeId,
-      depth: this.depth,
-      mapFlavor: this.layout.flavor,
-      inventory: getProfile().sigilInventory.map(snapGem),
-      towerSockets: this.towers.map((t) => ({
-        col: t.col,
-        row: t.row,
-        sockets: t.sockets.map((g) => (g ? snapGem(g) : null)),
-        resolved: t.resolved,
-      })),
+      starsEarned: this.starsEarned,
+      spoilsCount: this.spoils.length,
+      hasNext: nextStageId(this.stage.id) !== null,
     };
   }
 
   private exposeDebugHook(): void {
-    const api = {
+    const toSnap = (g: GemInstance): GemSnap => ({
+      uid: g.uid,
+      defId: g.defId,
+      kind: g.kind,
+      level: g.level,
+      xp: g.xp,
+    });
+    const toSocketList = (sockets: readonly (GemInstance | null)[]): (GemSnap | null)[] =>
+      sockets.map((g) => (g ? toSnap(g) : null));
+
+    const getState = (): GameSnapshot => ({
       ready: true,
-      scene: "game" as const,
-      placeTower: (col: number, row: number, towerId?: string): boolean => {
-        const id = towerId && isTowerId(towerId) ? towerId : this.selected;
-        if (!id) return false;
-        return this.tryBuild(col, row, id);
+      scene: "game",
+      gold: this.gold,
+      lives: this.lives,
+      depth: this.depth,
+      depthLabel: difficultyLabel(this.depth),
+      depthPips: pipText(this.depth),
+      atlasNodeId: this.stage.id,
+      layoutId: this.stage.id,
+      domeId: this.stage.domeId,
+      stageIndex: this.stage.index,
+      padCount: this.stage.pads.length,
+      wave: this.waves.waveNumber,
+      totalWaves: this.waves.totalWaves,
+      waveActive: this.waves.active,
+      enemiesAlive: this.enemies.livingCount,
+      towers: this.towers.length,
+      projectilesAlive: this.projectiles.active.length,
+      peakProjectiles: this.peakProjectiles,
+      lastVolleyCount: this.lastVolleyCount,
+      outcome: this.outcome,
+      starsEarned: this.starsEarned,
+      fps: Math.round(this.fpsEma * 10) / 10,
+      helpVisible: this.help.visible,
+      panelOpen: this.panel.visible || this.padRing.visible,
+      inventory: getProfile().sigilInventory.map(toSnap),
+      lastTower: this.lastTower
+        ? {
+            id: this.lastTower.id,
+            tier: this.lastTower.tier,
+            priority: this.lastTower.priority,
+            sockets: toSocketList(this.lastTower.sockets),
+            resolved: { ...this.lastTower.resolved },
+          }
+        : null,
+      spoilsCount: this.spoils.length,
+      shopOpen: this.shop.visible,
+    });
+
+    window.__towerForge = {
+      ready: true,
+      scene: "game",
+      placeTower: (padIndex: number, _unused: number, towerId?: string) => {
+        const id: TowerId = towerId && isTowerId(towerId) ? towerId : "ember-spire";
+        const pad = this.stage.pads[padIndex] ?? this.stage.pads[0];
+        return pad ? this.tryBuildOnPad(pad, id) : false;
       },
-      startWave: (): boolean => this.tryStartWave(),
-      getState: (): GameSnapshot => this.getSnapshot(),
-      firstBuildableNearPath: (): { col: number; row: number } => firstBuildableNearPath(this.layout.tiles, this.occupied),
-      stress: (count: number): { spawned: number; fps: number } => this.runStress(count),
-      enemyPositions: () => {
-        return this.enemies.active.map((e) => ({
-          x: e.x,
-          y: e.y,
-          progress: e.progress,
-          hp: e.hp,
-          rarity: e.rarity,
-          mods: e.mods.slice(),
-        }));
+      buildOnPad: (padIndex: number, towerId?: string) => {
+        const id: TowerId = towerId && isTowerId(towerId) ? towerId : "ember-spire";
+        const pad = this.stage.pads[padIndex];
+        return pad ? this.tryBuildOnPad(pad, id) : false;
       },
-      openPanel: (col: number, row: number): boolean => {
-        const t = this.towerAt(col, row);
+      upgradeTower: (index = 0) => {
+        const t = this.towers[index];
+        return t ? this.tryUpgrade(t) : false;
+      },
+      cycleTarget: (index = 0) => {
+        const t = this.towers[index];
+        if (!t) return null;
+        this.cycleTarget(t);
+        return t.priority;
+      },
+      startWave: () => this.tryStartWave(),
+      getState,
+      firstBuildableNearPath: () => ({ col: 0, row: 0 }),
+      getPads: () => this.stage.pads.map((p) => ({ id: p.id, x: p.x, y: p.y })),
+      stress: (count: number) => {
+        this.stressMode = true;
+        this.waves.active = false;
+        const route = this.routes[0]!;
+        const len = route.totalLen;
+        for (let i = 0; i < count; i++) {
+          const id: EnemyId = i % 5 === 0 ? "brute" : i % 3 === 0 ? "stalker" : "wretch";
+          const enemy = this.enemies.spawn(ENEMIES[id], { path: route });
+          enemy.setDist((i / Math.max(1, count)) * (len * 0.85));
+        }
+        return { spawned: this.enemies.livingCount, fps: Math.round(this.fpsEma * 10) / 10 };
+      },
+      enemyPositions: () =>
+        this.enemies.active.map((e) => ({ x: e.x, y: e.y, progress: e.progress, hp: e.hp })),
+      openPanel: (index: number) => {
+        const t = this.towers[index] ?? this.towers[0];
         if (!t) return false;
-        this.cancelBuild();
-        this.lastTower = t;
         this.panel.show(t);
-        this.showTowerRange(t);
         return true;
       },
-      closePanel: (): void => {
+      closePanel: () => {
         this.panel.hide();
-        this.showTowerRange(null);
+        this.padRing.close();
       },
-      dismissHelp: (): void => {
+      dismissHelp: () => {
         this.help.dismiss();
       },
       hoveredUiLabels,
       getUiRects: () => ({
         game: { w: GAME_WIDTH, h: GAME_HEIGHT },
-        scene: "game" as const,
+        scene: "game",
         helpVisible: this.help.visible,
         helpDismiss: this.help.dismissRect(),
-        ...this.hud.rects(),
-        panel: this.panel.visible ? this.panel.rects() : null,
-        cancelPlace: this.hud.rects().cancelPlace,
-        confirmPlace: this.confirmBtn.visible ? this.confirmRect : null,
-        placing: this.selected !== null,
-        pendingCell: this.pendingCell,
+        startWave: this.hud.startRect,
+        inscribe: this.hud.inscribeRect,
+        towers: {},
+        pads: this.stage.pads.map((p) => ({ id: p.id, x: p.x - 22, y: p.y - 22, w: 44, h: 44 })),
+        ringButtons: this.padRing.getButtonRects(),
+        speedButton: this.hud.speedRect,
+        pauseButton: this.hud.pauseRect,
+        returnToBastion: this.outcome !== "playing" ? this.hud.returnRect : null,
+        next: this.outcome === "won" ? this.hud.nextRect : null,
+        campaignButton: this.outcome !== "playing" ? this.hud.campaignRect : null,
+        menuButton: this.hud.menuRect,
         battleHintOk: this.battleHint.visible ? this.battleHint.okRect : null,
         shopHelpOk: this.shopHint.visible ? this.shopHint.okRect : null,
         shop: this.shop.visible ? { offers: this.shop.offerBuyRects, close: this.shop.closeRect, panel: this.shop.panelRect } : null,
         spoilsTake: this.spoilsOverlay.visible ? this.spoilsOverlay.takeRect : null,
+        panel: this.panel.rects(),
       }),
-      socketByDef: (col: number, row: number, defId: string): boolean => {
-        const t = this.towerAt(col, row);
-        if (!t) return false;
-        const gem = getProfile().sigilInventory.find((g) => g.defId === defId);
-        if (!gem) return false;
-        return this.trySwapSigil(t, gem.uid);
+      socketByDef: (towerIndex: number, _unused: number, defId: string) => {
+        const tower = this.towers[towerIndex] ?? this.towers[0];
+        if (!tower) return false;
+        const g = getProfile().sigilInventory.find((item) => item.defId === defId);
+        if (!g) return false;
+        return this.trySwapSigil(tower, g.uid);
       },
       getProfile: () => getProfile(),
-      forceOutcome: (outcome: "won" | "lost") => {
-        this.setOutcome(outcome);
-      },
+      forceOutcome: (o: "won" | "lost") => this.setOutcome(o),
       getSpoils: () => this.spoils,
       collectSpoils: () => {
-        this.spoilsOverlay.take();
+        collectSpoils(this.spoils);
+        this.spoils = [];
       },
-      giveRelic: (defId?: string, rarity: RelicRarity = "magic") => {
-        const id = (defId as RelicId) || "ember-core";
-        const relic = makeRelic(id, rarity, Math.max(1, this.depth * 2));
-        getProfile().relicInventory.push(relic);
+      giveRelic: (defId?: string, rarity?: RelicRarity) => {
+        const r = makeRelic((defId as RelicId) ?? "gate-seal", rarity ?? "magic", Math.max(1, this.depth * 2));
+        getProfile().relicInventory.push(r);
         persistProfile();
-        return relic;
+        return r;
       },
-      guaranteeDrop: (kind: "off" | "relic" | "rune" | "sigil" | "currency" = "relic") => {
+      guaranteeDrop: (kind = "off") => {
         this.dropGuarantee = kind;
       },
-      guaranteeRarity: (rarity: "off" | EnemyRarity = "rare") => {
+      shopOffers: () => this.shop.currentOffers,
+      buyShop: (index: number) => this.shop.buy(index),
+      openShop: () => this.openShop(),
+      guaranteeRarity: (rarity = "off") => {
         this.forceRarity = rarity;
+      },
+      spawnModified: (rarity = "rare") => {
+        this.spawnEnemy("brute", rarity);
+        const e = this.enemies.active[this.enemies.active.length - 1];
+        return e ? { rarity: e.rarity, mods: [...e.mods], maxHp: e.maxHp, maxShield: e.maxShield } : null;
+      },
+      setTimeScale: (scale: number) => {
+        if (Number.isFinite(scale) && scale > 0) this.timeScale = Math.min(12, scale);
       },
       setHighestDepthCleared: (depth: number) => {
         setHighestDepthCleared(depth);
       },
-      setTimeScale: (scale: number) => {
-        this.timeScale = Number.isFinite(scale) && scale > 0 ? Math.min(12, scale) : 1;
-      },
-      spawnModified: (rarity: EnemyRarity = "rare") => {
-        this.spawnEnemy("wretch", rarity);
-        const e = this.enemies.active[this.enemies.active.length - 1];
-        if (e) e.setDist((e.path ?? this.routes[0])!.totalLen * 0.35);
-        return e ? { rarity: e.rarity, mods: e.mods.slice(), hp: e.hp } : null;
-      },
-      shopOffers: () => this.shop.currentOffers,
-      buyShop: (index: number) => this.shop.buy(index),
+      unlockAllDomes: () => unlockAllCampaignStages(),
       previewDepth: (depth: number) => depthPreview(depth),
-      enterAtlasNode: (id: string) => {
-        if (!isAtlasNodeId(id)) return false;
-        const node = getAtlasNode(id);
-        startScene(this, "game", { depth: node.depth, layoutId: node.layoutId, atlasNodeId: node.id });
-        return true;
-      },
-      openShop: () => {
-        const runes = isFeatureUnlocked("runes", getProfile().highestDepthCleared);
-        this.shop.show(rollShopOffers(Math.random, { runes }), this.shopInfo(runes));
-      },
     };
-    window.__towerForge = api;
   }
-
-  private runStress(count: number): { spawned: number; fps: number } {
-    this.stressMode = true;
-    const n = Math.max(0, Math.min(count, 400));
-    const startCount = this.enemies.active.length;
-    for (let i = 0; i < n; i++) {
-      const id: EnemyId = (i & 1) === 0 ? "wretch" : "brute";
-      this.enemies.spawn(ENEMIES[id], { path: this.nextRoute() });
-    }
-    const active = this.enemies.active;
-    const placed = active.length - startCount;
-    for (let i = 0; i < placed; i++) {
-      const enemy = active[startCount + i];
-      if (!enemy) continue;
-      const total = enemy.path?.totalLen ?? this.routes[0]!.totalLen;
-      enemy.dist = (i / Math.max(1, placed)) * total * 0.92;
-      enemy.advance(0);
-    }
-    return { spawned: placed, fps: this.getSnapshot().fps };
-  }
-}
-
-function snapGem(g: GemInstance): GemSnap {
-  return { uid: g.uid, defId: g.defId, kind: g.kind, level: g.level, xp: g.xp };
 }

@@ -8,12 +8,13 @@ import {
   resetProfile,
   runeSlotCount,
   setHighestDepthCleared,
+  unlockAllCampaignStages,
   socketRelic,
   socketRune,
   unsocketRelic,
   unsocketRune,
 } from "../data/profile";
-import { getAtlasNode, isAtlasNodeId } from "../data/atlas";
+import { DOME_IDS, getStage, isStageId, type DomeId } from "../data/domes";
 import { depthPreview } from "../data/depths";
 import { featureUnlockDepth, isFeatureUnlocked, pendingUnlocks, type FeatureId } from "../data/unlocks";
 import { makeRelic, relicDisplayName, relicRarityLabel, type RelicRarity } from "../data/relics";
@@ -144,7 +145,7 @@ export class BastionScene extends Phaser.Scene {
       y: enterY,
       w: enterW,
       h: BTN_H,
-      label: "ENTER BREACH",
+      label: "CAMPAIGN MAP",
       style: "emph",
       onClick: () => this.atlas.show(),
     });
@@ -192,10 +193,10 @@ export class BastionScene extends Phaser.Scene {
     this.stash = new StashPanel(this);
     this.forge = new ForgePanel(this);
     this.lattice = new LatticePanel(this);
-    this.atlas = new AtlasPanel(this, (nodeId) => {
+    this.atlas = new AtlasPanel(this, (stageId) => {
       persistProfile();
-      const node = getAtlasNode(nodeId);
-      startScene(this, "game", { depth: node.depth, layoutId: node.layoutId, atlasNodeId: node.id });
+      const stage = getStage(stageId);
+      startScene(this, "game", { depth: stage.depth, stageId: stage.id });
     });
 
     this.help = new HelpOverlay(this, () => undefined, "bastion");
@@ -291,23 +292,26 @@ export class BastionScene extends Phaser.Scene {
     let typeY = top;
     this.towerMarks = [];
     this.towerRects = {};
+    const cardH = 60;
     for (const id of TOWER_IDS) {
       const def = TOWERS[id];
-      const rect = { x: 24, y: typeY, w: typeW, h: BTN_H };
+      const rect = { x: 24, y: typeY, w: typeW, h: cardH };
       this.towerRects[id] = rect;
       const box = this.add
-        .rectangle(rect.x + typeW / 2, rect.y + BTN_H / 2, typeW, BTN_H, 0x161418, 1)
+        .rectangle(rect.x + typeW / 2, rect.y + cardH / 2, typeW, cardH, 0x161418, 1)
         .setStrokeStyle(2, Palette.stoneLight)
         .setInteractive({ useHandCursor: true });
-      const icon = this.add.image(rect.x + 28, rect.y + BTN_H / 2, id);
-      applySprite(icon, def.sprite, 32);
-      const name = this.add.text(rect.x + 52, rect.y + 18, def.name, { font: FONT_BTN, color: "#e8e0d4" });
-      const sub = this.add.text(rect.x + 52, rect.y + 48, `${runeSlotCount(id)} rune sockets`, {
-        font: FONT_BTN_SM,
-        color: "#8a8490",
+      const icon = this.add.image(rect.x + 26, rect.y + cardH / 2, id);
+      applySprite(icon, def.sprite, 28);
+      if (id === "frost-obelisk") icon.setTint(0x88dcff);
+      else if (id === "storm-pylon") icon.setTint(0xffe478);
+      const name = this.add.text(rect.x + 48, rect.y + 10, def.name, { font: 'bold 16px Georgia, "Times New Roman", serif', color: "#e8e0d4" });
+      const sub = this.add.text(rect.x + 48, rect.y + 34, `${def.role} · ${runeSlotCount(id)} runes`, {
+        font: '12px Georgia, "Times New Roman", serif',
+        color: "#9a92a4",
       });
       const mark = this.add
-        .rectangle(rect.x + typeW / 2, rect.y + BTN_H / 2, typeW, BTN_H)
+        .rectangle(rect.x + typeW / 2, rect.y + cardH / 2, typeW, cardH)
         .setStrokeStyle(3, Palette.gold)
         .setFillStyle(0, 0)
         .setVisible(id === this.selected);
@@ -315,7 +319,7 @@ export class BastionScene extends Phaser.Scene {
       box.on("pointerover", () => box.setStrokeStyle(2, Palette.gold));
       box.on("pointerout", () => box.setStrokeStyle(2, Palette.stoneLight));
       children.push(box, icon, name, sub, mark);
-      typeY += BTN_H + 12;
+      typeY += cardH + 8;
     }
 
     typeY += 12;
@@ -845,10 +849,12 @@ export class BastionScene extends Phaser.Scene {
       tabLattice: this.tabLatticeRect,
       atlas: this.atlas.visible
         ? {
+            domes: this.atlas.domeRects,
             nodes: this.atlas.nodeRects,
             enter: this.atlas.enterRect,
             close: this.atlas.closeRect,
             selected: this.atlas.selectedId,
+            dome: this.atlas.currentDome,
             newlyOpened: this.atlas.freshlyOpenedIds,
           }
         : null,
@@ -934,11 +940,21 @@ export class BastionScene extends Phaser.Scene {
       openAtlas: (focus?: string, newlyOpened?: string[]) => this.atlas.show(focus, newlyOpened),
       previewDepth: (depth: number) => depthPreview(depth),
       enterAtlasNode: (id: string) => {
-        if (!isAtlasNodeId(id)) return false;
-        const node = getAtlasNode(id);
+        if (!isStageId(id)) return false;
+        const stage = getStage(id);
         persistProfile();
-        startScene(this, "game", { depth: node.depth, layoutId: node.layoutId, atlasNodeId: node.id });
+        startScene(this, "game", { depth: stage.depth, stageId: stage.id });
         return true;
+      },
+      switchDome: (domeId: string) => {
+        if ((DOME_IDS as readonly string[]).includes(domeId)) {
+          this.atlas.switchDome(domeId as DomeId);
+        }
+      },
+      unlockAllDomes: () => {
+        unlockAllCampaignStages();
+        this.refresh();
+        if (this.atlas.visible) this.atlas.show();
       },
       clearSeenUnlocks: () => {
         getProfile().seenUnlocks = [];

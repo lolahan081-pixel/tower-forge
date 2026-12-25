@@ -1,4 +1,5 @@
-import { ENEMIES } from "./enemies";
+import { ENEMIES, type EnemyId } from "./enemies";
+import type { StageDef } from "./domes";
 import type { WaveDef } from "./waves";
 
 export const MAX_DEPTH = 10;
@@ -25,9 +26,9 @@ export type DepthScale = {
 /** Depth 1–3 stay relaxed; the curve steps up at 4 and keeps climbing. */
 const SCALES: readonly DepthScale[] = [
   /* 0 unused */ { hp: 1, count: 1, speed: 1, interval: 1, magic: 0, rare: 0, unique: 0, lives: 20, gold: 1, startGold: 100, bossHp: 1, band: "steady" },
-  { hp: 1.0, count: 1.0, speed: 1.0, interval: 1.0, magic: 0.04, rare: 0.0, unique: 0, lives: 20, gold: 1.0, startGold: 100, bossHp: 1.0, band: "steady" },
-  { hp: 1.1, count: 1.05, speed: 1.02, interval: 0.98, magic: 0.06, rare: 0.01, unique: 0, lives: 20, gold: 1.08, startGold: 100, bossHp: 1.08, band: "steady" },
-  { hp: 1.22, count: 1.12, speed: 1.04, interval: 0.95, magic: 0.1, rare: 0.02, unique: 0, lives: 20, gold: 1.16, startGold: 100, bossHp: 1.18, band: "steady" },
+  { hp: 1.0, count: 1.0, speed: 1.0, interval: 1.0, magic: 0.04, rare: 0.0, unique: 0, lives: 20, gold: 1.0, startGold: 130, bossHp: 1.0, band: "steady" },
+  { hp: 1.1, count: 1.05, speed: 1.02, interval: 0.98, magic: 0.06, rare: 0.01, unique: 0, lives: 20, gold: 1.08, startGold: 130, bossHp: 1.08, band: "steady" },
+  { hp: 1.22, count: 1.12, speed: 1.04, interval: 0.95, magic: 0.1, rare: 0.02, unique: 0, lives: 20, gold: 1.16, startGold: 140, bossHp: 1.18, band: "steady" },
   { hp: 1.55, count: 1.3, speed: 1.1, interval: 0.88, magic: 0.16, rare: 0.06, unique: 0, lives: 16, gold: 1.3, startGold: 120, bossHp: 1.45, band: "harsh" },
   { hp: 1.85, count: 1.45, speed: 1.14, interval: 0.82, magic: 0.2, rare: 0.08, unique: 0.01, lives: 16, gold: 1.42, startGold: 120, bossHp: 1.7, band: "harsh" },
   { hp: 2.2, count: 1.6, speed: 1.18, interval: 0.76, magic: 0.24, rare: 0.1, unique: 0.015, lives: 16, gold: 1.55, startGold: 130, bossHp: 2.05, band: "harsh" },
@@ -237,4 +238,56 @@ export function depthPreview(depth: number): DepthPreview {
       bossHp: Math.round(ENEMIES["hollow-sovereign"].maxHp * s.bossHp),
     },
   };
+}
+
+/** Build themed waves for any of the 36 campaign stages (6..10 waves, Stage 12 Dome Boss). */
+export function buildStageWaves(stage: StageDef): WaveDef[] {
+  const d = clampDepth(stage.depth);
+  const iv = (ms: number) => interval(ms, d);
+  const n = (c: number) => scaled(c, d);
+  const total = Math.max(5, Math.min(10, stage.waves));
+  const waves: WaveDef[] = [];
+
+  for (let w = 1; w <= total; w++) {
+    const isFinal = w === total;
+    const bossId: EnemyId | undefined = isFinal ? stage.bossId : undefined;
+    if (bossId) {
+      waves.push({
+        id: w,
+        spawns: [
+          { enemyId: "wretch", count: n(6 + Math.floor(d * 0.6)), intervalMs: iv(420), delayMs: 0 },
+          { enemyId: "stalker", count: n(4), intervalMs: iv(380), delayMs: 700 },
+          ...(d >= 4 ? [{ enemyId: "brute" as const, count: n(Math.max(1, Math.floor(d / 2))), intervalMs: iv(850), delayMs: 1100 }] : []),
+          { enemyId: bossId, count: 1, intervalMs: 0, delayMs: 2000 },
+        ],
+      });
+      continue;
+    }
+
+    const baseWretch = 5 + w * 2;
+    const baseBrute = w >= 3 ? Math.floor((w - 1) * 1.15) : 0;
+    const baseStalker = w >= 2 && (stage.waveTheme === "swarm" || stage.waveTheme === "split" || stage.domeId !== "ashen-vale")
+      ? 2 + Math.floor(w * 0.9)
+      : 0;
+
+    const spawns: { enemyId: EnemyId; count: number; intervalMs: number; delayMs: number }[] = [];
+    if (stage.waveTheme === "swarm") {
+      spawns.push({ enemyId: "wretch", count: n(Math.round(baseWretch * 1.15)), intervalMs: iv(460 - w * 18), delayMs: 0 });
+      if (baseStalker > 0) spawns.push({ enemyId: "stalker", count: n(baseStalker + 2), intervalMs: iv(400), delayMs: 700 });
+      if (baseBrute > 0) spawns.push({ enemyId: "brute", count: n(Math.max(1, baseBrute - 1)), intervalMs: iv(1100), delayMs: 1400 });
+    } else if (stage.waveTheme === "armored") {
+      spawns.push({ enemyId: "wretch", count: n(Math.round(baseWretch * 0.85)), intervalMs: iv(520 - w * 15), delayMs: 0 });
+      if (w >= 2) spawns.push({ enemyId: "brute", count: n(Math.max(2, baseBrute + 2)), intervalMs: iv(920 - w * 25), delayMs: 800 });
+      if (baseStalker > 0) spawns.push({ enemyId: "stalker", count: n(Math.max(2, Math.floor(baseStalker * 0.7))), intervalMs: iv(460), delayMs: 1600 });
+    } else {
+      spawns.push({ enemyId: "wretch", count: n(baseWretch), intervalMs: iv(540 - w * 20), delayMs: 0 });
+      if (baseStalker > 0) spawns.push({ enemyId: "stalker", count: n(baseStalker), intervalMs: iv(440), delayMs: 850 });
+      if (baseBrute > 0) spawns.push({ enemyId: "brute", count: n(baseBrute), intervalMs: iv(980 - w * 30), delayMs: 1200 });
+    }
+    if (isFinal && !bossId && d >= 4) {
+      spawns.push({ enemyId: "brute", count: n(3), intervalMs: iv(650), delayMs: 1900 });
+    }
+    waves.push({ id: w, spawns });
+  }
+  return waves;
 }

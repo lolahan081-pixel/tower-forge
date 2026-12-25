@@ -6,7 +6,7 @@ import { isRelic, type RelicInstance } from "./relics";
 import { RUNE_IDS } from "./runes";
 import { SIGIL_IDS } from "./sigils";
 import { TOWERS, TOWER_IDS, isTowerId, type TowerId } from "./towers";
-import { migrateClearedAtlas } from "./atlas";
+import { isStageId, migrateClearedStages, STAGE_IDS } from "./domes";
 import { migrateSeenUnlocks } from "./unlocks";
 
 export type { RelicInstance };
@@ -36,8 +36,10 @@ export type PlayerProfile = {
   seenUnlocks: string[];
   seenBattleHint: boolean;
   seenShopHint: boolean;
-  /** Atlas node ids the player has cleared. Neighbors of these are unlocked. */
+  /** Campaign stage ids the player has cleared. */
   clearedAtlasNodes: string[];
+  /** Best star rating (1..3) per cleared stage id. */
+  stageStars: Record<string, number>;
 };
 
 export function runeSlotCount(towerId: TowerId): number {
@@ -74,6 +76,7 @@ export function createDefaultProfile(): PlayerProfile {
     seenBattleHint: false,
     seenShopHint: false,
     clearedAtlasNodes: [],
+    stageStars: {},
   };
 }
 
@@ -128,7 +131,7 @@ export function sanitizeProfile(raw: unknown): PlayerProfile {
   }
   const allocated = Array.isArray(rec.allocatedNodes) ? rec.allocatedNodes.filter((n) => typeof n === "string") : [];
   const depth = typeof rec.highestDepthCleared === "number" ? Math.max(0, rec.highestDepthCleared) : 0;
-  const cleared = migrateClearedAtlas(depth, rec.clearedAtlasNodes);
+  const cleared = migrateClearedStages(depth, rec.clearedAtlasNodes);
   const hasStarted = typeof rec.hasStarted === "boolean" ? rec.hasStarted : depth > 0 || cleared.length > 0;
   const alreadyPlayed = hasStarted || depth > 0 || cleared.length > 0;
   return {
@@ -148,7 +151,23 @@ export function sanitizeProfile(raw: unknown): PlayerProfile {
     seenBattleHint: typeof rec.seenBattleHint === "boolean" ? rec.seenBattleHint : alreadyPlayed,
     seenShopHint: typeof rec.seenShopHint === "boolean" ? rec.seenShopHint : alreadyPlayed,
     clearedAtlasNodes: cleared,
+    stageStars: sanitizeStageStars(rec.stageStars, cleared),
   };
+}
+
+function sanitizeStageStars(raw: unknown, cleared: readonly string[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (raw && typeof raw === "object") {
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+      if (isStageId(k) && typeof v === "number" && v >= 1) {
+        out[k] = Math.min(3, Math.round(v));
+      }
+    }
+  }
+  for (const id of cleared) {
+    if (!out[id]) out[id] = 1;
+  }
+  return out;
 }
 
 function usedRuneUids(profile: PlayerProfile): Set<string> {
@@ -327,13 +346,27 @@ export function collectSpoils(items: readonly SpoilsItem[]): void {
   persistProfile();
 }
 
-export function awardBreachClear(depth: number, atlasNodeId?: string): void {
+export function awardBreachClear(depth: number, stageId?: string, stars = 3): void {
   const profile = getProfile();
   if (depth > profile.highestDepthCleared) profile.highestDepthCleared = depth;
   profile.accountXp += accountXpForClear(depth);
   profile.unspentPoints += pointsForClear(depth);
-  if (atlasNodeId && !profile.clearedAtlasNodes.includes(atlasNodeId)) {
-    profile.clearedAtlasNodes.push(atlasNodeId);
+  if (stageId && isStageId(stageId)) {
+    if (!profile.clearedAtlasNodes.includes(stageId)) {
+      profile.clearedAtlasNodes.push(stageId);
+    }
+    const clamped = Math.max(1, Math.min(3, Math.round(stars)));
+    profile.stageStars[stageId] = Math.max(profile.stageStars[stageId] ?? 0, clamped);
+  }
+  persistProfile();
+}
+
+export function unlockAllCampaignStages(): void {
+  const profile = getProfile();
+  profile.highestDepthCleared = Math.max(profile.highestDepthCleared, 10);
+  for (const id of STAGE_IDS) {
+    if (!profile.clearedAtlasNodes.includes(id)) profile.clearedAtlasNodes.push(id);
+    if (!profile.stageStars[id]) profile.stageStars[id] = 2;
   }
   persistProfile();
 }
@@ -372,7 +405,7 @@ export function markBattleHintSeen(): void {
 export function setHighestDepthCleared(depth: number): void {
   const profile = getProfile();
   profile.highestDepthCleared = Math.max(0, Math.floor(depth));
-  profile.clearedAtlasNodes = migrateClearedAtlas(profile.highestDepthCleared, undefined);
+  profile.clearedAtlasNodes = migrateClearedStages(profile.highestDepthCleared, undefined);
   persistProfile();
 }
 

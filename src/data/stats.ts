@@ -1,7 +1,7 @@
 import { isRuneId, RUNES } from "./runes";
 import { isSigilId, SIGILS, type SigilBehaviour, type SigilId } from "./sigils";
 import { addGemXp, sigilDamageScale, type GemInstance } from "./items";
-import type { TowerDef } from "./towers";
+import { tierStatMult, type TowerDef } from "./towers";
 import { type StatMods } from "./modifiers";
 import { stackRelics, type RelicInstance } from "./relics";
 
@@ -153,10 +153,20 @@ export function resolveLoadout(
   runes: readonly (GemInstance | null)[],
   relics: readonly (RelicInstance | null)[] = [],
   extra?: StatMods,
+  tier = 1,
 ): ResolvedAttack {
   const sockets: (GemInstance | null)[] = [sigil, ...runes];
   let resolved = resolveAttack(frame, sockets);
   if (relics.length > 0) resolved = applyStatMods(resolved, stackRelics(relics));
   if (extra) resolved = applyStatMods(resolved, extra);
+  if (tier > 1 && resolved.behaviour !== "none") {
+    const m = tierStatMult(tier);
+    resolved = {
+      ...resolved,
+      damage: resolved.damage * m.dmg,
+      attackRate: resolved.attackRate * m.rate,
+      range: Math.round(resolved.range * m.range),
+    };
+  }
   return resolved;
 }

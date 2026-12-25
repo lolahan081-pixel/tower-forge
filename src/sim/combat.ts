@@ -1,20 +1,52 @@
+import type { TargetPriority } from "../data/towers";
 import type { Enemy } from "./EnemyPool";
 
-const CHAIN_RANGE = 150;
+const CHAIN_RANGE = 155;
 
 export function findNearestToExit(x: number, y: number, range: number, enemies: Enemy[]): Enemy | null {
+  return findTarget(x, y, range, enemies, "first");
+}
+
+export function findTarget(
+  x: number,
+  y: number,
+  range: number,
+  enemies: Enemy[],
+  priority: TargetPriority = "first",
+): Enemy | null {
   const rangeSq = range * range;
   let best: Enemy | null = null;
-  let bestProgress = -1;
+  let bestScore = priority === "close" || priority === "last" ? Number.POSITIVE_INFINITY : -1;
+
   for (let i = 0; i < enemies.length; i++) {
     const e = enemies[i];
     if (!e || !e.alive) continue;
     const dx = e.x - x;
     const dy = e.y - y;
-    if (dx * dx + dy * dy > rangeSq) continue;
-    if (e.progress > bestProgress) {
-      bestProgress = e.progress;
-      best = e;
+    const d2 = dx * dx + dy * dy;
+    if (d2 > rangeSq) continue;
+
+    if (priority === "first") {
+      if (e.progress > bestScore) {
+        bestScore = e.progress;
+        best = e;
+      }
+    } else if (priority === "last") {
+      if (e.progress < bestScore) {
+        bestScore = e.progress;
+        best = e;
+      }
+    } else if (priority === "strong") {
+      const score = e.hp + e.shield;
+      if (score > bestScore) {
+        bestScore = score;
+        best = e;
+      }
+    } else {
+      if (d2 < bestScore) {
+        bestScore = d2;
+        best = e;
+      }
     }
   }
   return best;
