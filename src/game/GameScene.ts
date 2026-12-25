@@ -74,7 +74,40 @@ import { applySprite, hookAttackIdle, playSpriteAnim } from "./sprites";
 import { generateTextures } from "./textures";
 import type { PlacedTower } from "./towerState";
 import { hoveredUiLabels } from "./UiButton";
-import { pointerWorld, prepareSceneInput, startScene } from "./ui";
+import {
+  clientToWorld,
+  registerBattle,
+  unregisterBattle,
+  type BattleBridge,
+  type SigilChoice,
+} from "../ui/mobileShell";
+import { prepareSceneInput, startScene } from "./ui";
+
+/**
+ * World point from the native DOM event + canvas bounding rect. The responsive
+ * shell resizes/positions the battle canvas with CSS, so Phaser's cached scale
+ * bounds can be stale; the live rect is always correct.
+ */
+function pointerWorld(scene: Phaser.Scene, pointer: Phaser.Input.Pointer): { x: number; y: number } {
+  const ev = pointer.event as MouseEvent | TouchEvent | undefined;
+  let cx: number | undefined;
+  let cy: number | undefined;
+  if (ev && "clientX" in ev) {
+    cx = ev.clientX;
+    cy = ev.clientY;
+  } else if (ev && "changedTouches" in ev && ev.changedTouches.length > 0) {
+    cx = ev.changedTouches[0]!.clientX;
+    cy = ev.changedTouches[0]!.clientY;
+  }
+  const rect = scene.game.canvas.getBoundingClientRect();
+  if (cx === undefined || cy === undefined || rect.width <= 0 || rect.height <= 0) {
+    return { x: pointer.worldX, y: pointer.worldY };
+  }
+  return {
+    x: ((cx - rect.left) / rect.width) * scene.scale.gameSize.width,
+    y: ((cy - rect.top) / rect.height) * scene.scale.gameSize.height,
+  };
+}
 
 export type Outcome = "playing" | "won" | "lost";
 
@@ -114,6 +147,12 @@ export class GameScene extends Phaser.Scene {
   private shop!: ShopOverlay;
 
   private speedMult = 1;
+  private selectedBuild: TowerId | null = null;
+  private inspected: PlacedTower | null = null;
+  private sigilPickerOpen = false;
+  private dragSnapPad: TowerPadDef | null = null;
+  private battleBridge: BattleBridge | null = null;
+  private dockAttention = false;
   private timeScale = 1;
   private paused = false;
   private hudDirty = true;
@@ -213,7 +252,7 @@ export class GameScene extends Phaser.Scene {
     this.shopHint = new MessagePopup(this, 92);
 
     this.input.on("pointermove", (pointer: Phaser.Input.Pointer) => {
-      if (this.outcome !== "playing" || this.panel.visible || this.shop.visible || this.battleHint.visible) return;
+      if (this.outcome !== "playing" || this.shop.visible || this.battleHint.visible) return;
       const pt = pointerWorld(this, pointer);
       this.padRing.onPointerMove(pt.x, pt.y);
     });
@@ -221,8 +260,7 @@ export class GameScene extends Phaser.Scene {
     this.input.on("pointerdown", (pointer: Phaser.Input.Pointer) => {
       const pt = pointerWorld(this, pointer);
       if (pointer.rightButtonDown()) {
-        this.padRing.close();
-        if (this.panel.visible) this.panel.hide();
+        this.clearSelection();
         return;
       }
       if (this.shopHint.visible) {
@@ -245,28 +283,29 @@ export class GameScene extends Phaser.Scene {
         this.shop.handleTap(pt.x, pt.y);
         return;
       }
-      if (this.panel.visible) {
-        this.panel.handleTap(pt.x, pt.y);
-        return;
-      }
       if (this.outcome !== "playing") return;
-      if (this.hud.isOverMenu(pt.x, pt.y) || this.hud.isOverHud(pt.y)) return;
-
-      if (this.padRing.visible) {
-        this.padRing.handleTap(pt.x, pt.y);
-        return;
-      }
 
       const pad = this.padRing.padAt(pt.x, pt.y);
       if (pad) {
         const existing = this.towerOnPad(pad.id);
         if (existing) {
-          this.lastTower = existing;
-          this.padRing.openInspect(existing);
-        } else {
-          this.padRing.openBuild(pad);
+          this.inspectTower(existing);
+          return;
         }
+        if (this.selectedBuild) {
+          if (this.tryBuildOnPad(pad, this.selectedBuild)) {
+            if (this.gold < TOWERS[this.selectedBuild].cost) this.selectedBuild = null;
+            this.inspected = null;
+            this.syncPadHighlights();
+          }
+          return;
+        }
+        this.inspected = null;
+        this.syncPadHighlights();
+        this.dockAttention = true;
+        return;
       }
+      this.clearSelection();
     });
 
     this.input.keyboard?.on("keydown-SPACE", () => {
@@ -274,14 +313,7 @@ export class GameScene extends Phaser.Scene {
       else this.tryStartWave();
     });
     this.input.keyboard?.on("keydown-ESC", () => {
-      if (this.panel.visible) {
-        this.panel.hide();
-        return;
-      }
-      if (this.padRing.visible) {
-        this.padRing.close();
-        return;
-      }
+      this.clearSelection();
       this.togglePause();
     });
 
@@ -291,6 +323,8 @@ export class GameScene extends Phaser.Scene {
       this.input.keyboard?.off("keydown-SPACE");
       this.input.keyboard?.off("keydown-ESC");
       this.tweens.killAll();
+      if (this.battleBridge) unregisterBattle(this.battleBridge);
+      this.battleBridge = null;
     });
 
     this.hud.refresh(this.hudArgs());
@@ -301,6 +335,8 @@ export class GameScene extends Phaser.Scene {
       this.hudDirty = true;
     });
     if (!getProfile().seenBattleHint) this.battleHint.show();
+    this.battleBridge = this.makeBattleBridge();
+    registerBattle(this.battleBridge);
   }
 
   private resetBattleState(): void {
@@ -421,6 +457,7 @@ export class GameScene extends Phaser.Scene {
       this.dmgText.step(dtSec);
     }
 
+    this.padRing.tickPads(time);
     const pulse = 0.55 + 0.45 * Math.sin(time / 180);
     for (let i = 0; i < this.towers.length; i++) {
       const tw = this.towers[i];
@@ -955,6 +992,7 @@ export class GameScene extends Phaser.Scene {
     this.outcome = outcome;
     this.waves.active = false;
     this.padRing.close();
+    this.clearSelection();
     if (this.panel.visible) this.panel.hide();
     if (outcome === "won") {
       const ratio = this.maxLives > 0 ? this.lives / this.maxLives : 1;
@@ -988,6 +1026,214 @@ export class GameScene extends Phaser.Scene {
       starsEarned: this.starsEarned,
       spoilsCount: this.spoils.length,
       hasNext: nextStageId(this.stage.id) !== null,
+    };
+  }
+
+  private modalOpen(): boolean {
+    return (
+      this.shop.visible ||
+      this.spoilsOverlay.visible ||
+      this.help.visible ||
+      this.battleHint.visible ||
+      this.shopHint.visible
+    );
+  }
+
+  private syncPadHighlights(): void {
+    const building = this.outcome === "playing" && (!!this.selectedBuild || this.dockAttention);
+    this.padRing.setBuildPulse(building);
+    this.padRing.setSelectedPad(this.inspected?.padId ?? null);
+    if (this.inspected && this.towers.includes(this.inspected)) {
+      const tw = this.inspected;
+      this.padRing.showRange(tw.x, tw.y, tw.resolved.range, TOWERS[tw.id].accent);
+    } else if (!this.dragSnapPad) {
+      this.padRing.hideRange();
+    }
+  }
+
+  private clearSelection(): void {
+    this.selectedBuild = null;
+    this.inspected = null;
+    this.sigilPickerOpen = false;
+    this.dockAttention = false;
+    this.dragSnapPad = null;
+    this.padRing.setSnapPad(null);
+    if (this.panel.visible) this.panel.hide();
+    this.syncPadHighlights();
+  }
+
+  private inspectTower(tower: PlacedTower): void {
+    this.selectedBuild = null;
+    this.dockAttention = false;
+    this.inspected = tower;
+    this.lastTower = tower;
+    this.sigilPickerOpen = false;
+    this.syncPadHighlights();
+  }
+
+  private nearestEmptyPad(x: number, y: number, radius: number): TowerPadDef | null {
+    let best: TowerPadDef | null = null;
+    let bestD = radius * radius;
+    for (const pad of this.stage.pads) {
+      if (this.towerOnPad(pad.id)) continue;
+      const d = (pad.x - x) * (pad.x - x) + (pad.y - y) * (pad.y - y);
+      if (d <= bestD) {
+        bestD = d;
+        best = pad;
+      }
+    }
+    return best;
+  }
+
+  private makeBattleBridge(): BattleBridge {
+    return {
+      state: () => {
+        const a = this.hudArgs();
+        const startLabel =
+          this.outcome !== "playing"
+            ? this.outcome === "won"
+              ? "CLEARED"
+              : "FALLEN"
+            : a.canStart
+              ? a.earlyBonus > 0
+                ? `EARLY WAVE +${a.earlyBonus}g`
+                : a.wave === 0
+                  ? "START WAVE 1"
+                  : `CALL WAVE ${a.wave + 1}`
+              : "INCOMING…";
+        let selected = null;
+        const tw = this.inspected;
+        if (tw && this.towers.includes(tw)) {
+          const def = TOWERS[tw.id];
+          const cost = upgradeCost(def, tw.tier);
+          const maxed = tw.tier >= MAX_TOWER_TIER;
+          const sigil = tw.sockets[0];
+          selected = {
+            padId: tw.padId,
+            id: tw.id,
+            name: def.name,
+            tier: tw.tier,
+            dps: tw.resolved.damage * tw.resolved.attackRate * Math.max(1, tw.resolved.projectileCount),
+            range: tw.resolved.range,
+            sigil: sigil ? gemName(sigil) : "No Sigil",
+            priority: tw.priority.charAt(0).toUpperCase() + tw.priority.slice(1),
+            upgradeCost: cost,
+            canUpgrade: !maxed && this.gold >= cost,
+            maxed,
+            refund: sellRefund(tw.investedGold),
+          };
+        }
+        const sigils: SigilChoice[] = [];
+        if (this.sigilPickerOpen && tw && this.towers.includes(tw)) {
+          const cur = tw.sockets[0];
+          if (cur) sigils.push({ uid: cur.uid, name: gemName(cur), level: cur.level, equipped: true, fits: true });
+          for (const g of getProfile().sigilInventory) {
+            if (g.kind !== "sigil") continue;
+            const fits = isSigilId(g.defId) && sigilFitsFrame(SIGILS[g.defId].tags, TOWERS[tw.id].tags);
+            sigils.push({ uid: g.uid, name: gemName(g), level: g.level, equipped: false, fits });
+          }
+        }
+        return {
+          gold: this.gold,
+          lives: this.lives,
+          wave: a.wave,
+          totalWaves: a.totalWaves,
+          stageTitle: `${a.stageTitle} · D${a.depth}`,
+          speedMult: this.speedMult,
+          paused: this.paused,
+          outcome: this.outcome,
+          stars: this.starsEarned,
+          spoils: this.spoils.length,
+          hasNext: a.hasNext,
+          canStart: a.canStart && !this.paused,
+          startLabel,
+          modalOpen: this.modalOpen(),
+          hintOpen: this.battleHint.visible,
+          sigilPickerOpen: this.sigilPickerOpen && !!selected,
+          selectedBuild: this.selectedBuild,
+          selected,
+          sigils,
+        };
+      },
+      selectBuild: (id) => {
+        if (this.outcome !== "playing") return;
+        this.inspected = null;
+        this.sigilPickerOpen = false;
+        this.dockAttention = false;
+        if (id && this.gold < TOWERS[id].cost) return;
+        this.selectedBuild = id;
+        this.syncPadHighlights();
+      },
+      dragMove: (id, cx, cy, snapWorld) => {
+        if (this.outcome !== "playing") return;
+        const w = clientToWorld(cx, cy);
+        this.padRing.setBuildPulse(true);
+        if (!w) return;
+        const pad = this.nearestEmptyPad(w.x, w.y, snapWorld);
+        this.dragSnapPad = pad;
+        this.padRing.setSnapPad(pad?.id ?? null);
+        const def = TOWERS[id];
+        if (pad) this.padRing.showRange(pad.x, pad.y, def.stats.range, def.accent);
+        else if (w.y < 672 && w.y > 0 && w.x > 0 && w.x < 960) this.padRing.showRange(w.x, w.y, def.stats.range, def.accent);
+        else this.padRing.hideRange();
+      },
+      dragEnd: () => {
+        this.dragSnapPad = null;
+        this.padRing.setSnapPad(null);
+        this.syncPadHighlights();
+      },
+      dropAt: (id, cx, cy, snapWorld) => {
+        if (this.outcome !== "playing") return false;
+        const w = clientToWorld(cx, cy);
+        if (!w) return false;
+        const pad = this.nearestEmptyPad(w.x, w.y, snapWorld);
+        if (!pad) return false;
+        const ok = this.tryBuildOnPad(pad, id);
+        if (ok) {
+          this.selectedBuild = null;
+          this.inspected = null;
+          this.dockAttention = false;
+        }
+        this.syncPadHighlights();
+        return ok;
+      },
+      startWave: () => {
+        this.tryStartWave();
+      },
+      toggleSpeed: () => this.toggleSpeed(),
+      togglePause: () => this.togglePause(),
+      menu: () => this.returnToMenu(),
+      upgrade: () => {
+        if (this.inspected && this.tryUpgrade(this.inspected)) this.syncPadHighlights();
+      },
+      cycleTarget: () => {
+        if (this.inspected) this.cycleTarget(this.inspected);
+      },
+      sell: () => {
+        if (this.inspected) this.trySell(this.inspected);
+        this.clearSelection();
+      },
+      openSigils: () => {
+        if (this.inspected) this.sigilPickerOpen = true;
+      },
+      chooseSigil: (uid) => {
+        if (this.inspected && this.trySwapSigil(this.inspected, uid)) {
+          this.sigilPickerOpen = false;
+          this.syncPadHighlights();
+        }
+      },
+      closeSigils: () => {
+        this.sigilPickerOpen = false;
+      },
+      closeSelection: () => this.clearSelection(),
+      dismissHint: () => {
+        this.battleHint.hide();
+        markBattleHintSeen();
+        this.hudDirty = true;
+      },
+      next: () => this.enterNextStage(),
+      campaign: () => this.returnToCampaign(),
+      bastion: () => this.returnToBastion(),
     };
   }
 

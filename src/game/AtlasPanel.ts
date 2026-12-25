@@ -8,6 +8,7 @@ import {
   isDomeUnlocked,
   isStageCleared,
   isStageUnlocked,
+  isStageId,
   STAGES_BY_DOME,
   type DomeId,
   type StageDef,
@@ -311,6 +312,18 @@ export class AtlasPanel {
     }
     this.selected = pick.id;
     this.refresh();
+  }
+
+  selectStage(stageId: string): void {
+    if (!isStageId(stageId)) return;
+    const st = getStage(stageId);
+    this.activeDome = st.domeId;
+    this.selected = stageId;
+    this.refresh();
+  }
+
+  playSelected(): void {
+    this.tryEnter();
   }
 
   private select(stageId: string): void {

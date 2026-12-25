@@ -42,3 +42,14 @@ Conditions and tutorial copy live in `src/data/unlocks.ts`. Existing saves inher
 ## Out of scope / deferred
 
 Sound, aura Totem frames, multiplayer and trade. Droppable/craftable Breach map items with quantity/rarity mods are deferred — the Atlas is the campaign map for now.
+
+
+## Mobile-friendly battle controls & Campaign menu (DOM shell)
+
+- **Why DOM.** The Phaser canvas is a fixed 960×792 world scaled with FIT, so on a 390×844 portrait phone anything drawn inside the canvas shrinks to ~40%. The battle top HUD, the bottom tower dock / tower action bar, the first-battle hint, the Sigil swap sheet, and the Campaign / Dome menu are therefore crisp HTML/CSS (`src/ui/mobileShell.ts`) sized in real CSS pixels.
+- **Battle layout.** In battle the unused bottom 120 world px of the old in-canvas HUD is clipped (`#app { overflow: hidden }`), and the 960×672 board is scaled to fit the space between the DOM top bar and the DOM dock. Portrait pins the board just under the top bar. Menu and Bastion keep Phaser's own FIT layout.
+- **Bottom Tower Dock.** Four tower cards (Ember 40g, Blood 65g, Frost 60g, Storm 70g) with icon, name, cost, role, and affordable/unaffordable state, plus a persistent START WAVE / CALL WAVE / EARLY WAVE button. Portrait uses a 2×2 grid of large cards.
+- **Drag-and-drop.** Pointer events (mouse + touch, `touch-action: none`) drag a card; a ghost icon follows, lifted 56px above the finger on touch. Empty pads pulse; within a generous snap radius (max of 52 world px and ~34 CSS px) the ghost snaps to the pad with a green/gold lock ring and shows the exact range. Release on a snapped pad builds; release elsewhere cancels. Client coordinates convert to world coordinates via `canvas.getBoundingClientRect()`.
+- **Tap-to-place.** Tap a card to select it (pads pulse), then tap an empty pad to build. Tapping a card again deselects.
+- **Tower Action Bar.** Tapping a built tower shows its range ring and swaps the dock for a large bar: icon, name, tier, DPS, range, Sigil, and big UPGRADE (cost), SIGIL (opens a large DOM Sigil sheet), TARGET, SELL (+refund), and ✕. START WAVE stays visible beside it.
+- **Campaign menu.** Full-screen DOM Campaign Realms: three Dome tabs with stars/locks, 12 large stage nodes on a snaking trail (3×4 portrait, 6×2 landscape) with stars, locks, BOSS/NEW tags, stage info card with big PLAY / REPLAY, BASTION back button, and large LOADOUT / STASH / FORGE / LATTICE hub buttons (locked ones marked). The rotate-to-landscape banner is removed.

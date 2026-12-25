@@ -73,7 +73,7 @@ export class Hud {
     },
   ) {
     // Sleek Top HUD bar (44px tall, never blocks pads)
-    const topBg = scene.add.graphics().setDepth(28);
+    const topBg = scene.add.graphics().setDepth(28).setVisible(false);
     topBg.fillStyle(0x0b090f, 0.9);
     topBg.fillRect(0, 0, GAME_WIDTH, TOP_H);
     topBg.lineStyle(1.5, Palette.goldDim, 0.75);
@@ -114,17 +114,11 @@ export class Hud {
       onClick: handlers.onTogglePause,
     });
 
-    // Clean Bottom Bar (y = 672..792)
+    // Bottom bar content moved to the DOM dock (readable on portrait phones).
     this.statusText = scene.add
       .text(20, HUD_Y + 18, "", { font: FONT_HUD, color: "#f0cf65" })
-      .setDepth(20);
-    scene.add
-      .text(20, HUD_Y + 52, "Click any glowing stone pad to build · Click a tower to upgrade, swap Sigil, or set target", {
-        font: FONT_BODY,
-        color: "#b8afc0",
-        wordWrap: { width: 650 },
-      })
-      .setDepth(20);
+      .setDepth(20)
+      .setVisible(false);
 
     const startW = 240;
     this.startRect = { x: GAME_WIDTH - 20 - startW, y: HUD_Y + Math.floor((HUD_HEIGHT - BTN_H) / 2), w: startW, h: BTN_H };
@@ -135,6 +129,14 @@ export class Hud {
       depth: 20,
       onClick: handlers.onStartWave,
     });
+    this.startBtn.setVisible(false);
+    this.menuBtn.setVisible(false);
+    this.speedBtn.setVisible(false);
+    this.pauseBtn.setVisible(false);
+    this.goldText.setVisible(false);
+    this.livesText.setVisible(false);
+    this.waveText.setVisible(false);
+    this.stageText.setVisible(false);
 
     // Crisp Victory / Defeat Summary Overlay
     const cx = GAME_WIDTH / 2;

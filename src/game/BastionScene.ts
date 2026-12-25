@@ -1,3 +1,4 @@
+import { registerCampaign, unregisterCampaign, type CampaignBridge } from "../ui/mobileShell";
 import Phaser from "phaser";
 import { makeGem } from "../data/items";
 import { GAME_HEIGHT, GAME_WIDTH } from "../data/map";
@@ -44,6 +45,7 @@ type InvView = SlotView;
 
 export class BastionScene extends Phaser.Scene {
   private tab: Tab = "loadout";
+  private campaignBridge: CampaignBridge | null = null;
   private selected: TowerId = "ember-spire";
   private selectedUid: string | null = null;
   private selectedSlot: number | null = null;
@@ -229,6 +231,27 @@ export class BastionScene extends Phaser.Scene {
 
     this.refresh();
     this.exposeDebug();
+    this.campaignBridge = {
+      isOpen: () => this.atlas.visible,
+      dome: () => this.atlas.currentDome,
+      selected: () => this.atlas.selectedId,
+      freshlyOpened: () => this.atlas.freshlyOpenedIds,
+      switchDome: (id) => this.atlas.switchDome(id),
+      select: (id) => this.atlas.selectStage(id),
+      play: () => this.atlas.playSelected(),
+      close: () => this.atlas.hide(),
+      openHub: (tab) => {
+        this.atlas.hide();
+        if (tab === "loadout" || this.featureOpen(tab)) this.tab = tab;
+        this.refresh();
+      },
+      hubUnlocked: (tab) => tab === "loadout" || this.featureOpen(tab),
+    };
+    registerCampaign(this.campaignBridge);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      if (this.campaignBridge) unregisterCampaign(this.campaignBridge);
+      this.campaignBridge = null;
+    });
   }
 
   private makeTabLock(rect: UiRect): { icon: Phaser.GameObjects.Image; caption: Phaser.GameObjects.Text } {

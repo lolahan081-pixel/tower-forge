@@ -65,6 +65,10 @@ export class PadRing {
   private activeTower: PlacedTower | null = null;
   private hoveredPadId: string | null = null;
   private hoveredKey: string | null = null;
+  private pulsePads = false;
+  private snapPadId: string | null = null;
+  private selectedPadId: string | null = null;
+  private pulseRing: Phaser.GameObjects.Graphics;
 
   constructor(
     private readonly scene: Phaser.Scene,
@@ -83,6 +87,7 @@ export class PadRing {
     }
 
     this.rangeGfx = scene.add.graphics().setDepth(24).setVisible(false);
+    this.pulseRing = scene.add.graphics().setDepth(3);
     this.ringGfx = scene.add.graphics().setDepth(30);
     this.headerBg = scene.add
       .rectangle(0, 0, 260, 28, 0x100d14, 0.94)
@@ -118,6 +123,56 @@ export class PadRing {
     if (!this.visible) return out;
     for (const b of this.buttons) out[b.key] = b.rect;
     return out;
+  }
+
+  /** Pulse every empty pad (while dragging or while a dock card is tap-selected). */
+  setBuildPulse(on: boolean): void {
+    this.pulsePads = on;
+    if (!on) this.pulseRing.clear();
+  }
+
+  setSnapPad(id: string | null): void {
+    this.snapPadId = id;
+  }
+
+  setSelectedPad(id: string | null): void {
+    this.selectedPadId = id;
+  }
+
+  showRange(x: number, y: number, range: number, color: number): void {
+    this.drawRange(x, y, range, color);
+  }
+
+  hideRange(): void {
+    this.rangeGfx.setVisible(false);
+  }
+
+  /** Called each frame: animated pulse rings on empty pads + snap lock ring. */
+  tickPads(time: number): void {
+    const g = this.pulseRing;
+    g.clear();
+    const pulse = 0.5 + 0.5 * Math.sin(time / 160);
+    for (const pv of this.pads) {
+      const occupied = !!this.handlers.towerOnPad(pv.pad.id);
+      if (occupied) continue;
+      const { x, y } = pv.pad;
+      if (this.snapPadId === pv.pad.id) {
+        g.lineStyle(4, 0x9dff7a, 0.95);
+        g.strokeEllipse(x, y, PAD_R * 2.6, PAD_R * 1.8);
+        g.lineStyle(2, Palette.goldBright, 0.9);
+        g.strokeEllipse(x, y, PAD_R * 3.1, PAD_R * 2.2);
+      } else if (this.pulsePads) {
+        g.lineStyle(3, Palette.goldBright, 0.45 + 0.5 * pulse);
+        g.strokeEllipse(x, y, PAD_R * (2.2 + 0.4 * pulse), PAD_R * (1.5 + 0.3 * pulse));
+      }
+    }
+    if (this.selectedPadId) {
+      for (const pv of this.pads) {
+        if (pv.pad.id !== this.selectedPadId) continue;
+        g.lineStyle(3, Palette.goldBright, 0.95);
+        g.strokeEllipse(pv.pad.x, pv.pad.y, PAD_R * 2.5, PAD_R * 1.7);
+      }
+    }
   }
 
   padAt(x: number, y: number): TowerPadDef | null {

@@ -5,6 +5,7 @@ import { BastionScene } from "./game/BastionScene";
 import { GameScene } from "./game/GameScene";
 import { MenuScene } from "./game/MenuScene";
 import "./debug";
+import { initShell } from "./ui/mobileShell";
 
 const params = new URLSearchParams(window.location.search);
 const canvasRequested = params.get("renderer") === "canvas";
@@ -31,4 +32,4 @@ const config: Phaser.Types.Core.GameConfig = {
   },
 };
 
-new Phaser.Game(config);
+initShell(new Phaser.Game(config));

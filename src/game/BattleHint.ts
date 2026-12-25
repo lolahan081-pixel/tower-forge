@@ -47,7 +47,9 @@ export class BattleHint {
       },
     });
     this.okRect = this.okBtn.rect;
+    // The first-battle hint is shown as a large DOM card by the responsive shell.
     this.root = scene.add.container(0, 0, [dim, card, title, body, this.okBtn.root]).setDepth(80).setVisible(false);
+    this.root.setAlpha(0);
     this.okBtn.setVisible(false);
     setTreeInput(this.root, false);
   }

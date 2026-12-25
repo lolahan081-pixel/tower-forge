@@ -1,6 +1,6 @@
 # Next steps
 
-Shipped: main menu, progressive unlocks, 4 tower frames with Tier 1–3 upgrades & targeting priorities, Kingdom Rush-style 3-Dome × 12-stage Campaign Map (36 distinct stages across Ashen Vale, Blighted Mire, and Obsidian Spire with 1–3 star ratings and 3 Dome Bosses), smooth Catmull-Rom curved pathways with cached biome terrain & props, 11–15 curated stone tower build pads per stage with radial build/action rings, floating damage/crit numbers, early-wave gold bonus, 1x/2x speed & pause, sockets, Bastion loadouts with unspent Lattice badge, Relics and affixes, drops and spoils, between-wave shop, Forge currency, stash, ~40-node Ember Lattice, enemy rarity and pack mods, and stage-1 pixel sprites.
+Shipped: mobile-friendly DOM battle HUD + bottom tower dock with drag-and-drop and tap-to-place, large tower action bar and Sigil sheet, full-screen DOM Campaign / Dome menu with hub shortcuts, main menu, progressive unlocks, 4 tower frames with Tier 1–3 upgrades & targeting priorities, Kingdom Rush-style 3-Dome × 12-stage Campaign Map (36 distinct stages across Ashen Vale, Blighted Mire, and Obsidian Spire with 1–3 star ratings and 3 Dome Bosses), smooth Catmull-Rom curved pathways with cached biome terrain & props, 11–15 curated stone tower build pads per stage with radial build/action rings, floating damage/crit numbers, early-wave gold bonus, 1x/2x speed & pause, sockets, Bastion loadouts with unspent Lattice badge, Relics and affixes, drops and spoils, between-wave shop, Forge currency, stash, ~40-node Ember Lattice, enemy rarity and pack mods, and stage-1 pixel sprites.
 
 Deferred:
 
@@ -14,3 +14,5 @@ Sprite stages 2+:
 
 6. **Skill VFX.** Larger charges, nova petals, chain arcs, and socket-proc flourishes beyond impact bursts.
 7. **Custom pixel UI frames.** Ornate panel borders and sockets as pixel art frames.
+
+9. Make the Bastion hub tabs themselves (Loadout, Stash, Forge, Lattice content) as large and portrait-friendly as the new Campaign menu.
