@@ -17,7 +17,7 @@ import {
 } from "../data/profile";
 import { DOME_IDS, getStage, isStageId, type DomeId } from "../data/domes";
 import { depthPreview } from "../data/depths";
-import { featureUnlockDepth, isFeatureUnlocked, pendingUnlocks, type FeatureId } from "../data/unlocks";
+import { featureUnlockDepth, isFeatureUnlocked, runesUnlocked, type FeatureId } from "../data/unlocks";
 import { makeRelic, relicDisplayName, relicRarityLabel, type RelicRarity } from "../data/relics";
 import { isRuneId, RUNES } from "../data/runes";
 import { SIGILS } from "../data/sigils";
@@ -266,7 +266,9 @@ export class BastionScene extends Phaser.Scene {
   }
 
   private featureOpen(id: FeatureId): boolean {
-    return isFeatureUnlocked(id, getProfile().highestDepthCleared);
+    const profile = getProfile();
+    if (id === "runes") return runesUnlocked(profile.highestDepthCleared, profile.clearedAtlasNodes);
+    return isFeatureUnlocked(id, profile.highestDepthCleared);
   }
 
   private setHubLive(live: boolean): void {
@@ -279,16 +281,11 @@ export class BastionScene extends Phaser.Scene {
   }
 
   private maybeShowUnlock(): void {
-    const profile = getProfile();
-    const next = pendingUnlocks(profile.highestDepthCleared, profile.seenUnlocks)[0];
-    if (next) {
-      this.setHubLive(false);
-      this.unlocks.show(next);
-    } else {
-      this.setHubLive(true);
-      this.tryOpenPendingAtlas();
-    }
+    // Gradual unlock intros are shown by the HTML card in mobileShell.
+    this.setHubLive(true);
+    this.tryOpenPendingAtlas();
   }
+
 
   private tryOpenPendingAtlas(): void {
     const pending = this.pendingAtlas;

@@ -16,3 +16,7 @@ Sprite stages 2+:
 7. **Custom pixel UI frames.** Ornate panel borders and sockets as pixel art frames.
 
 9. Make the Bastion hub tabs themselves (Loadout, Stash, Forge, Lattice content) as large and portrait-friendly as the new Campaign menu.
+
+## Done: gradual tower & ability unlocks
+- [x] Data-driven unlock curve: Ember only on Stage 1; Frost + Upgrades after Stage 1; Blood + Runes after Stage 2; Storm + Sigil/Target after Stage 3; Relics/Stash depth 4, Forge/mods depth 5, Lattice depth 6.
+- [x] Dock shows only unlocked towers; action bar hides locked actions; HTML NEW UNLOCK card; old-save migration.

@@ -23,12 +23,22 @@ import {
 } from "../data/domes";
 import { difficultyLabel, livesForDepth, pipText, pointsForClear } from "../data/depths";
 import { GAME_HEIGHT, GAME_WIDTH } from "../data/map";
-import { getProfile } from "../data/profile";
+import { getProfile, markUnlockSeen, unlockProgress } from "../data/profile";
+import {
+  nextTowerUnlock,
+  onboardingStep,
+  pendingUnlockCards,
+  seenIdsForCard,
+  sigilSwapUnlocked,
+  targetingUnlocked,
+  towerUnlocked,
+  upgradesUnlocked,
+} from "../data/unlocks";
 import {
   MAX_TOWER_TIER,
   sellRefund,
   TARGET_PRIORITY_LABEL,
-  TOWER_IDS,
+  TOWER_DOCK_ORDER,
   TOWERS,
   upgradeCost,
   type TowerId,
@@ -226,6 +236,10 @@ function layoutCanvas(): void {
 }
 
 
+function setAttr(el: HTMLElement, name: string, value: string): void {
+  if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+}
+
 function setText(el: Node, text: string): void {
   if (el.textContent !== text) el.textContent = text;
 }
@@ -305,6 +319,24 @@ body.tf-battle #app { flex: 1 1 auto; height: auto; min-height: 0; }
 #tf-ghost { position: fixed; left: 0; top: 0; z-index: 60; pointer-events: none; display: none; transform: translate(-50%, -50%); }
 #tf-ghost .tf-ico { width: 56px; height: 56px; filter: drop-shadow(0 3px 2px rgba(0,0,0,0.7)); }
 
+
+.tf-cards[data-count="1"] { grid-template-columns: 1fr; }
+.tf-cards[data-count="2"] { grid-template-columns: repeat(2, 1fr); }
+.tf-cards[data-count="3"] { grid-template-columns: repeat(3, 1fr); }
+.tf-cards[data-count="4"] { grid-template-columns: repeat(4, 1fr); }
+.tf-next-unlock { grid-column: 1 / -1; justify-self: center; font-size: 13px; color: #cbb98a; border: 1px dashed #6e5a2c; border-radius: 999px; padding: 3px 12px; background: #16121d; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.tf-act-btns[data-count="1"] { grid-template-columns: 1fr; }
+.tf-act-btns[data-count="2"] { grid-template-columns: repeat(2, 1fr); }
+.tf-act-btns[data-count="3"] { grid-template-columns: repeat(3, 1fr); }
+.tf-act-btns[data-count="4"] { grid-template-columns: repeat(4, 1fr); }
+#tf-unlock { position: fixed; inset: 0; z-index: 45; display: none; align-items: center; justify-content: center; background: rgba(6,5,8,0.76); padding: 16px; }
+#tf-unlock .card { max-width: 440px; width: 100%; background: #16121d; border: 2px solid #c9a227; border-radius: 16px; padding: 20px 18px 18px; text-align: center; box-shadow: 0 0 0 4px rgba(201,162,39,0.15), 0 12px 40px rgba(0,0,0,0.6); }
+#tf-unlock .badge { display: inline-block; font-size: 13px; letter-spacing: 0.08em; font-weight: bold; color: #1a1208; background: #e8c547; border-radius: 999px; padding: 4px 12px; }
+#tf-unlock .ico { display: flex; justify-content: center; margin: 12px 0 4px; }
+#tf-unlock h2 { margin: 6px 0 8px; color: #f0cf65; font-size: 24px; }
+#tf-unlock p { margin: 6px 0; font-size: 17px; line-height: 1.4; color: #e8e0d4; }
+#tf-unlock .tf-btn { width: 100%; min-height: 58px; font-size: 22px; margin-top: 14px; }
+
 #tf-hint { position: fixed; inset: 0; z-index: 40; display: none; align-items: center; justify-content: center; background: rgba(6,5,8,0.72); padding: 16px; }
 #tf-hint .card { max-width: 460px; width: 100%; background: #16121d; border: 2px solid #c9a227; border-radius: 14px; padding: 18px; }
 #tf-hint h2 { margin: 0 0 10px; color: #f0cf65; font-size: 24px; }
@@ -366,7 +398,9 @@ body.tf-battle #app { flex: 1 1 auto; height: auto; min-height: 0; }
   .tf-top-row { justify-content: space-between; }
   .tfc-node .nm { display: none; }
   /* Portrait: spend the spare vertical space on bigger, two-row tower cards. */
-  .tf-cards { grid-template-columns: repeat(2, 1fr); }
+  .tf-cards[data-count="3"], .tf-cards[data-count="4"] { grid-template-columns: repeat(2, 1fr); }
+  .tf-cards[data-count="1"] { grid-template-columns: 1fr; }
+  .tf-cards[data-count="2"] { grid-template-columns: repeat(2, 1fr); }
   .tf-card { min-height: 92px; flex-direction: row; gap: 10px; justify-content: center; }
   .tf-card .tf-ico { width: 52px !important; height: 52px !important; background-size: 832px 195px !important; }
   .tf-card .tf-ico[data-fx="132"] { background-position: -214.5px -79.6px !important; }
@@ -461,6 +495,18 @@ let actionRow: HTMLElement;
 let outcomeRow: HTMLElement;
 let waveBtn: HTMLButtonElement;
 let dockHint: HTMLElement;
+let cardWrap: HTMLElement;
+let nextPill: HTMLElement;
+let hintTitle: HTMLElement;
+let hintBody: HTMLElement;
+let unlockModal: HTMLElement;
+let unlockBadge: HTMLElement;
+let unlockIcon: HTMLElement;
+let unlockTitle: HTMLElement;
+let unlockLines: HTMLElement;
+let unlockShownId = "";
+let sigBtn: HTMLButtonElement;
+let actBtns: HTMLElement;
 const cards = new Map<TowerId, HTMLElement>();
 
 let actIcon: HTMLElement;
@@ -516,8 +562,8 @@ export function initShell(game?: Phaser.Game): void {
 
   // Build row
   buildRow = h("div", "tf-dock-row build");
-  const cardWrap = h("div", "tf-cards");
-  for (const id of TOWER_IDS) {
+  cardWrap = h("div", "tf-cards");
+  for (const id of TOWER_DOCK_ORDER) {
     const def = TOWERS[id];
     const card = h("div", "tf-card");
     card.dataset.tower = id;
@@ -532,6 +578,8 @@ export function initShell(game?: Phaser.Game): void {
   waveBtn = h("button", "tf-btn emph tf-wave", "START WAVE 1");
   waveBtn.dataset.act = "wave";
   buildRow.append(cardWrap);
+  nextPill = h("div", "tf-next-unlock");
+  cardWrap.append(nextPill);
   dockHint = h("div", "tf-dock-hint", "Drag a tower onto a stone pad · or tap a tower, then tap a pad");
   const buildWrap = h("div");
   buildWrap.append(buildRow, dockHint);
@@ -551,9 +599,10 @@ export function initShell(game?: Phaser.Game): void {
   closeBtn.dataset.act = "close";
   head.append(actIcon, info, closeBtn);
   const btns = h("div", "tf-act-btns");
+  actBtns = btns;
   upBtn = h("button", "tf-btn emph", "UPGRADE");
   upBtn.dataset.act = "upgrade";
-  const sigBtn = h("button", "tf-btn", "SIGIL");
+  sigBtn = h("button", "tf-btn", "SIGIL");
   sigBtn.dataset.act = "sigil";
   tgtBtn = h("button", "tf-btn", "TARGET");
   tgtBtn.dataset.act = "target";
@@ -609,16 +658,30 @@ export function initShell(game?: Phaser.Game): void {
   hintModal = h("div");
   hintModal.id = "tf-hint";
   const card = h("div", "card");
-  card.append(h("h2", undefined, "Defend the Sanctum"));
-  card.append(h("p", undefined, "1. Drag a tower from the bottom bar onto a glowing stone pad — or tap a tower, then tap a pad."));
-  card.append(h("p", undefined, "2. Tap a built tower to Upgrade it, swap its main Sigil, set targeting, or sell it."));
-  card.append(h("p", undefined, "3. Press START WAVE — call the next wave early for bonus gold!"));
+  hintTitle = h("h2", undefined, "Defend the Sanctum");
+  card.append(hintTitle);
+  hintBody = h("div", "tf-hint-body");
+  card.append(hintBody);
   const ok = h("button", "tf-btn emph", "GOT IT");
   ok.dataset.act = "hint-ok";
   card.append(ok);
   hintModal.append(card);
   ok.addEventListener("click", () => battle?.dismissHint());
   document.body.appendChild(hintModal);
+
+  unlockModal = h("div");
+  unlockModal.id = "tf-unlock";
+  const ucard = h("div", "card");
+  unlockBadge = h("div", "badge");
+  unlockIcon = h("div", "ico");
+  unlockTitle = h("h2");
+  unlockLines = h("div", "lines");
+  const got = h("button", "tf-btn emph", "GOT IT");
+  got.dataset.act = "unlock-ok";
+  ucard.append(unlockBadge, unlockIcon, unlockTitle, unlockLines, got);
+  unlockModal.append(ucard);
+  got.addEventListener("click", () => dismissUnlockCard());
+  document.body.appendChild(unlockModal);
 
   sigilSheet = h("div");
   sigilSheet.id = "tf-sigils";
@@ -739,6 +802,57 @@ function snapRadiusWorld(): number {
 let lastSigilKey = "";
 
 
+
+const STAGE1_TIP = "Drag Ember Spire onto a stone pad (or tap card → tap pad), then press START WAVE.";
+
+function syncHintCopy(step: number): void {
+  const key = step === 0 ? "s1" : "full";
+  if (hintBody.dataset.key === key) return;
+  hintBody.dataset.key = key;
+  if (step === 0) {
+    setText(hintTitle, "Defend the Sanctum");
+    hintBody.replaceChildren(h("p", undefined, STAGE1_TIP));
+  } else {
+    setText(hintTitle, "Defend the Sanctum");
+    hintBody.replaceChildren(
+      h("p", undefined, "1. Drag a tower from the bottom bar onto a glowing stone pad — or tap a tower, then tap a pad."),
+      h("p", undefined, "2. Tap a built tower to upgrade it or sell it."),
+      h("p", undefined, "3. Press START WAVE — call the next wave early for bonus gold!"),
+    );
+  }
+}
+
+function dismissUnlockCard(): void {
+  if (!unlockShownId) return;
+  for (const id of seenIdsForCard(unlockShownId)) markUnlockSeen(id);
+  unlockShownId = "";
+}
+
+function syncUnlockCard(): void {
+  const profile = getProfile();
+  const pending = pendingUnlockCards(unlockProgress(), profile.seenUnlocks);
+  // Don't stack on top of the first-battle tip.
+  const hintUp = !!battle && battle.state().hintOpen;
+  const card = hintUp ? undefined : pending[0];
+  setDisplay(unlockModal, !!card, "flex");
+  if (!card) {
+    unlockShownId = "";
+    return;
+  }
+  if (unlockShownId === card.id) return;
+  unlockShownId = card.id;
+  setText(unlockBadge, card.badge);
+  setText(unlockTitle, card.title);
+  if (card.tower) {
+    unlockIcon.replaceChildren(iconEl(card.tower, 72));
+    setDisplay(unlockIcon, true, "flex");
+  } else {
+    unlockIcon.replaceChildren();
+    setDisplay(unlockIcon, false);
+  }
+  unlockLines.replaceChildren(...card.lines.map((line) => h("p", undefined, line)));
+}
+
 function syncDom(): void {
   if (!topBar) return;
   if (battle) {
@@ -760,20 +874,42 @@ function syncDom(): void {
     setDisplay(actionRow, showAction);
     setDisplay(outcomeRow, !playing, "flex");
 
-    for (const id of TOWER_IDS) {
+    const prog = unlockProgress();
+    let shown = 0;
+    for (const id of TOWER_DOCK_ORDER) {
       const card = cards.get(id)!;
+      const open = towerUnlocked(id, prog);
+      setDisplay(card, open, "flex");
+      if (open) shown++;
       setClass(card, "selected", s.selectedBuild === id);
       setClass(card, "poor", s.gold < TOWERS[id].cost);
     }
     setText(waveBtn, s.startLabel);
     setDisabled(waveBtn, !s.canStart);
+    const step = onboardingStep(prog);
+    const next = nextTowerUnlock(prog);
+    setDisplay(nextPill, !!next && step < 3);
+    if (next) setText(nextPill, `Next unlock: ${next.name} (clear Stage ${next.stage})`);
+    setAttr(cardWrap, "data-count", String(shown));
     if (s.selectedBuild) {
       setText(dockHint, `Tap a glowing stone pad to build ${TOWERS[s.selectedBuild].shortName} · tap the card again to cancel`);
       setClass(dockHint, "attn", true);
+    } else if (step === 0) {
+      setText(dockHint, "Drag Ember Spire onto a stone pad (or tap card → tap pad), then press START WAVE.");
+      setClass(dockHint, "attn", false);
     } else {
       setText(dockHint, "Drag a tower onto a stone pad · or tap a tower, then tap a pad");
       setClass(dockHint, "attn", false);
     }
+
+    const upOn = upgradesUnlocked(prog);
+    const sigOn = sigilSwapUnlocked(prog);
+    const tgtOn = targetingUnlocked(prog);
+    setDisplay(upBtn, upOn, "flex");
+    setDisplay(sigBtn, sigOn, "flex");
+    setDisplay(tgtBtn, tgtOn, "flex");
+    const actCount = 1 + (upOn ? 1 : 0) + (sigOn ? 1 : 0) + (tgtOn ? 1 : 0);
+    setAttr(actBtns, "data-count", String(actCount));
 
     if (s.selected) {
       const sel = s.selected;
@@ -814,6 +950,7 @@ function syncDom(): void {
     }
 
     setDisplay(hintModal, s.hintOpen, "flex");
+    if (s.hintOpen) syncHintCopy(step);
 
     setDisplay(sigilSheet, s.sigilPickerOpen, "flex");
     if (s.sigilPickerOpen) {
@@ -839,6 +976,8 @@ function syncDom(): void {
     setDisplay(hintModal, false);
     setDisplay(sigilSheet, false);
   }
+
+  syncUnlockCard();
 
   const campOpen = !!campaign && campaign.isOpen();
   setClass(campaignEl, "open", campOpen);

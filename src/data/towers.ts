@@ -109,6 +109,25 @@ export const TOWERS: Record<TowerId, TowerDef> = {
 
 export const TOWER_IDS: TowerId[] = ["ember-spire", "blood-font", "frost-obelisk", "storm-pylon"];
 
+/**
+ * Gradual onboarding: a tower opens once this many Ashen Vale stages (in order
+ * from Stage 1) have been cleared. Ember is available from the very start.
+ */
+export const TOWER_UNLOCK_STAGE: Record<TowerId, number> = {
+  "ember-spire": 0,
+  "frost-obelisk": 1,
+  "blood-font": 2,
+  "storm-pylon": 3,
+};
+
+/** Dock display order follows the unlock curve. */
+export const TOWER_DOCK_ORDER: TowerId[] = ["ember-spire", "frost-obelisk", "blood-font", "storm-pylon"];
+
+/** Battle actions unlock alongside towers. */
+export const UPGRADE_UNLOCK_STAGE = 1;
+export const SIGIL_SWAP_UNLOCK_STAGE = 3;
+export const TARGET_UNLOCK_STAGE = 3;
+
 export function isTowerId(value: string): value is TowerId {
   return (
     value === "ember-spire" ||

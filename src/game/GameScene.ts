@@ -34,7 +34,8 @@ import {
   setHighestDepthCleared,
   unlockAllCampaignStages,
 } from "../data/profile";
-import { isFeatureUnlocked } from "../data/unlocks";
+import { isFeatureUnlocked, runesUnlocked, towerUnlocked, upgradesUnlocked, targetingUnlocked, sigilSwapUnlocked } from "../data/unlocks";
+import { unlockProgress } from "../data/profile";
 import { makeRelic, type RelicId, type RelicRarity } from "../data/relics";
 import { GAME_HEIGHT, GAME_WIDTH, STARTING_GOLD, STARTING_LIVES } from "../data/map";
 import { isSigilId, SIGILS } from "../data/sigils";
@@ -483,6 +484,7 @@ export class GameScene extends Phaser.Scene {
     if (this.towerOnPad(pad.id)) return false;
     const def = TOWERS[towerId];
     if (this.gold < def.cost) return false;
+    if (!towerUnlocked(towerId, unlockProgress())) return false;
 
     const { x, y } = pad;
     const runes = getProfile().loadouts[towerId]?.runes ?? [];
@@ -570,6 +572,7 @@ export class GameScene extends Phaser.Scene {
 
   tryUpgrade(tower: PlacedTower): boolean {
     if (this.outcome !== "playing") return false;
+    if (!upgradesUnlocked(unlockProgress())) return false;
     if (tower.tier >= MAX_TOWER_TIER) return false;
     const cost = upgradeCost(TOWERS[tower.id], tower.tier);
     if (this.gold < cost) return false;
@@ -584,11 +587,13 @@ export class GameScene extends Phaser.Scene {
   }
 
   private cycleTarget(tower: PlacedTower): void {
+    if (!targetingUnlocked(unlockProgress())) return;
     tower.priority = nextTargetPriority(tower.priority);
     this.hudDirty = true;
   }
 
   private openSigilPicker(tower: PlacedTower): void {
+    if (!sigilSwapUnlocked(unlockProgress())) return;
     this.lastTower = tower;
     this.panel.showPicker(tower);
   }
@@ -711,7 +716,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private openShop(): void {
-    const runes = isFeatureUnlocked("runes", getProfile().highestDepthCleared);
+    const runes = runesUnlocked(getProfile().highestDepthCleared, getProfile().clearedAtlasNodes);
     this.shop.show(rollShopOffers(Math.random, { runes }), this.shopInfo(runes));
     if (!getProfile().seenShopHint) {
       this.shopHint.show(
@@ -972,12 +977,12 @@ export class GameScene extends Phaser.Scene {
     if (this.dropGuarantee === "relic") {
       this.spoils.push({ kind: "relic", item: makeRelic("gate-seal", "magic", Math.max(1, this.depth * 2)) });
     } else if (this.dropGuarantee !== "off") {
-      const allowed = allowedDropsFor(getProfile().highestDepthCleared);
+      const allowed = allowedDropsFor(getProfile().highestDepthCleared, getProfile().clearedAtlasNodes);
       const forced = rollKillDrops("unique", this.depth, Math.random, allowed);
       const hit = forced.find((d) => d.kind === this.dropGuarantee);
       if (hit) this.spoils.push(hit);
     } else {
-      const drops = rollKillDrops(rarity, this.depth, Math.random, allowedDropsFor(getProfile().highestDepthCleared));
+      const drops = rollKillDrops(rarity, this.depth, Math.random, allowedDropsFor(getProfile().highestDepthCleared, getProfile().clearedAtlasNodes));
       for (let i = 0; i < drops.length; i++) this.spoils.push(drops[i]!);
     }
 
@@ -1214,7 +1219,7 @@ export class GameScene extends Phaser.Scene {
         this.clearSelection();
       },
       openSigils: () => {
-        if (this.inspected) this.sigilPickerOpen = true;
+        if (this.inspected && sigilSwapUnlocked(unlockProgress())) this.sigilPickerOpen = true;
       },
       chooseSigil: (uid) => {
         if (this.inspected && this.trySwapSigil(this.inspected, uid)) {

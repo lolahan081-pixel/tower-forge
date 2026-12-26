@@ -2,7 +2,6 @@ import Phaser from "phaser";
 import { CAMPAIGN_START_ID, nextPlayableStage } from "../data/domes";
 import { GAME_HEIGHT, GAME_WIDTH } from "../data/map";
 import { getProfile, markHasStarted, markUnlockSeen, persistProfile, resetProfile } from "../data/profile";
-import { pendingUnlocks } from "../data/unlocks";
 import { Palette } from "../palette";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { HelpOverlay } from "./HelpOverlay";
@@ -232,16 +231,10 @@ export class MenuScene extends Phaser.Scene {
   }
 
   private maybeShowUnlock(): void {
-    const profile = getProfile();
-    const pending = pendingUnlocks(profile.highestDepthCleared, profile.seenUnlocks);
-    const next = pending[0];
-    if (next) {
-      this.setMenuLive(false);
-      this.unlocks.show(next);
-    } else {
-      this.setMenuLive(true);
-    }
+    // Gradual unlock intros are shown by the HTML card in mobileShell.
+    this.setMenuLive(true);
   }
+
 
   private exposeDebug(): void {
     window.__towerForge = {

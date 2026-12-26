@@ -72,7 +72,7 @@ export function createDefaultProfile(): PlayerProfile {
     allocatedNodes: [],
     highestDepthCleared: 0,
     hasStarted: false,
-    seenUnlocks: [],
+    seenUnlocks: ["onboarding-v1"],
     seenBattleHint: false,
     seenShopHint: false,
     clearedAtlasNodes: [],
@@ -146,7 +146,7 @@ export function sanitizeProfile(raw: unknown): PlayerProfile {
     allocatedNodes: allocated,
     highestDepthCleared: depth,
     hasStarted,
-    seenUnlocks: migrateSeenUnlocks(depth, rec.seenUnlocks),
+    seenUnlocks: migrateSeenUnlocks(depth, rec.seenUnlocks, cleared),
     // A missing flag on a save that has already played means they have seen the hint.
     seenBattleHint: typeof rec.seenBattleHint === "boolean" ? rec.seenBattleHint : alreadyPlayed,
     seenShopHint: typeof rec.seenShopHint === "boolean" ? rec.seenShopHint : alreadyPlayed,
@@ -419,4 +419,9 @@ export function markAtlasNodeCleared(id: string): void {
   const profile = getProfile();
   if (!profile.clearedAtlasNodes.includes(id)) profile.clearedAtlasNodes.push(id);
   persistProfile();
+}
+
+export function unlockProgress(): { highestDepthCleared: number; clearedStages: readonly string[] } {
+  const p = getProfile();
+  return { highestDepthCleared: p.highestDepthCleared, clearedStages: p.clearedAtlasNodes };
 }

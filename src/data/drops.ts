@@ -3,7 +3,7 @@ import { makeGem, type GemInstance } from "./items";
 import { rollRelic, type RelicInstance, type RelicRarity } from "./relics";
 import { RUNE_IDS } from "./runes";
 import { SIGIL_IDS } from "./sigils";
-import { isFeatureUnlocked } from "./unlocks";
+import { isFeatureUnlocked, runesUnlocked } from "./unlocks";
 
 export type EnemyRarity = "normal" | "magic" | "rare" | "unique";
 
@@ -13,10 +13,10 @@ export type AllowedDrops = { relic: boolean; sigil: boolean; rune: boolean; curr
 
 export const ALL_DROPS: AllowedDrops = { relic: true, sigil: true, rune: true, currency: true };
 
-export function allowedDropsFor(highestDepthCleared: number): AllowedDrops {
+export function allowedDropsFor(highestDepthCleared: number, clearedStages: readonly string[] = []): AllowedDrops {
   return {
     sigil: true,
-    rune: isFeatureUnlocked("runes", highestDepthCleared),
+    rune: runesUnlocked(highestDepthCleared, clearedStages),
     relic: isFeatureUnlocked("relics", highestDepthCleared),
     currency: isFeatureUnlocked("forge", highestDepthCleared),
   };

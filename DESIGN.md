@@ -53,3 +53,25 @@ Sound, aura Totem frames, multiplayer and trade. Droppable/craftable Breach map 
 - **Tap-to-place.** Tap a card to select it (pads pulse), then tap an empty pad to build. Tapping a card again deselects.
 - **Tower Action Bar.** Tapping a built tower shows its range ring and swaps the dock for a large bar: icon, name, tier, DPS, range, Sigil, and big UPGRADE (cost), SIGIL (opens a large DOM Sigil sheet), TARGET, SELL (+refund), and ✕. START WAVE stays visible beside it.
 - **Campaign menu.** Full-screen DOM Campaign Realms: three Dome tabs with stars/locks, 12 large stage nodes on a snaking trail (3×4 portrait, 6×2 landscape) with stars, locks, BOSS/NEW tags, stage info card with big PLAY / REPLAY, BASTION back button, and large LOADOUT / STASH / FORGE / LATTICE hub buttons (locked ones marked). The rotate-to-landscape banner is removed.
+
+## Gradual onboarding: tower & ability unlock curve
+
+New players start with one tower and learn one new tower or ability at a time. Thresholds live in typed data: `TOWER_UNLOCK_STAGE`, `UPGRADE_UNLOCK_STAGE`, `SIGIL_SWAP_UNLOCK_STAGE`, `TARGET_UNLOCK_STAGE` in `src/data/towers.ts`, and `ONBOARDING_CARDS` plus `FEATURES` in `src/data/unlocks.ts`.
+
+Ashen Vale Stage 1 and Stage 2 are both Depth 1, so `highestDepthCleared` alone cannot tell Stage 1 from Stage 2. The early curve therefore uses the onboarding step: Ashen Vale stages cleared in order (`ashen-1`, `ashen-2`, … in `clearedAtlasNodes`), never below the step implied by `highestDepthCleared` (`onboardingStep`).
+
+| When | Step | Unlocks |
+| --- | --- | --- |
+| Fresh start (Stage 1) | 0 | Ember Spire only. Build & Sell only. Tip: "Drag Ember Spire onto a stone pad (or tap card → tap pad), then press START WAVE." |
+| Stage 1 cleared | 1 | Frost Obelisk + Tower Upgrades (Tier 2–3) |
+| Stage 2 cleared | 2 | Blood Font + Support Runes in the Bastion |
+| Stage 3 cleared | 3 | Storm Pylon + Sigil Swap & Target Priority in battle |
+| Depth 4 cleared | — | Relics & Stash (`afterDepth: 4`) |
+| Depth 5 cleared | — | Ember Forge crafting & pack mods (`afterDepth: 5`) |
+| Depth 6 cleared | — | Ember Lattice (`afterDepth: 6`) |
+
+- **Dock.** Only unlocked towers are shown, in unlock order (Ember, Frost, Blood, Storm). The grid uses 1/2/3/4 columns by card count; portrait uses 1 column for one card and 2 columns otherwise. While fewer than four towers are open, a small "Next unlock: … (clear Stage N)" pill sits under the cards.
+- **Action bar.** Stage 1 shows stats, SELL and ✕. UPGRADE appears at step 1; SIGIL and TARGET at step 3. Locked builds, upgrades, sigil swaps and targeting changes are also refused in `GameScene`, not just hidden.
+- **Intro card.** `#tf-unlock` is one HTML card in the gold-bordered style: badge, tower icon, title, two short lines, and a big GOT IT. It appears right after the stage that earns it is cleared (or on the next battle/hub visit) and records itself in `seenUnlocks`. Only one card shows at a time, and it waits while the first-battle tip is open. The old canvas `UnlockPopup` in Menu/Bastion is no longer shown, so intros never double up.
+- **Migration.** `migrateSeenUnlocks` stamps `onboarding-v1` on fresh profiles. A save written before this curve that already has progress gets the onboarding cards for its existing progress marked seen, so returning players are not shown catch-up cards. A fresh player who reloads after clearing Stage 1 still sees the Frost card, because their save already carries `onboarding-v1`.
+- The `NO_CENTER` battle fix and diff-checked DOM updates are unchanged.
